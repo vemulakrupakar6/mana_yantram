@@ -88,3 +88,13 @@ export const crops = [
   ["SUGARCANE", "Sugarcane", "చెరకు"],
   ["TURMERIC", "Turmeric", "పసుపు"],
 ] as const;
+
+/** Reasons a provider can give when rejecting a booking request (FR-ACC-02). */
+export const rejectionReasons = [
+  ["BUSY_ON_DATE", "Already booked on that date", "ఆ తేదీన ఇప్పటికే బుక్ అయింది"],
+  ["EQUIPMENT_UNAVAILABLE", "Equipment under repair or unavailable", "యంత్రం మరమ్మతులో ఉంది లేదా అందుబాటులో లేదు"],
+  ["OUTSIDE_SERVICE_AREA", "Plot is outside my service area", "పొలం నా సేవా ప్రాంతం వెలుపల ఉంది"],
+  ["OPERATOR_UNAVAILABLE", "No operator available", "ఆపరేటర్ అందుబాటులో లేరు"],
+  ["WEATHER", "Weather conditions", "వాతావరణ పరిస్థితులు"],
+  ["OTHER", "Other reason", "ఇతర కారణం"],
+] as const;

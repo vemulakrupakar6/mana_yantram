@@ -5,6 +5,8 @@ import { env } from "../../config/env.js";
 import { database } from "../../config/database.js";
 import { success } from "../../common/responses/success.js";
 import { AppError } from "../../common/errors/app-error.js";
+import { schedulerStatus } from "../../jobs/scheduler.js";
+import { tasks } from "../../jobs/tasks.js";
 
 export const healthRoutes = Router();
 healthRoutes.get("/", (_req, res) => {
@@ -21,5 +23,15 @@ healthRoutes.get("/ready", async (_req, res) => {
   } catch {
     throw new AppError(503, "STORAGE_UNAVAILABLE", "File storage is unavailable.");
   }
-  success(res, "Database is ready.", { status: "ready" });
+  // Informational only: a stale background task should alert, not take the API out of rotation.
+  const scheduler = env.SCHEDULER_ENABLED
+    ? await schedulerStatus(tasks).then(
+        (rows) => ({
+          enabled: true,
+          stale: rows.filter((row) => row.stale).map((row) => row.task),
+        }),
+        () => ({ enabled: true, stale: null }),
+      )
+    : { enabled: false, stale: [] };
+  success(res, "Database is ready.", { status: "ready", scheduler });
 });

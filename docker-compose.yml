@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:18
+    image: postgis/postgis:18-3.6 # PostgreSQL 18 with PostGIS (Milestone 4 search); btree_gist ships with it
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-mana_yantram}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your shell or root .env}

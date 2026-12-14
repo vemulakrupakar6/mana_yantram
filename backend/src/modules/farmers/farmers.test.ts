@@ -517,3 +517,22 @@ describe("officer views", () => {
     expect((await as(token).get("/admin/farmers").expect(200)).body.data.total).toBe(0);
   });
 });
+
+describe("plot geography (PostGIS)", () => {
+  it("keeps the generated location column in step with latitude and longitude", async () => {
+    const { token } = await farmerSession();
+    const id = (await as(token).post("/farmers/me/plots").send(plot()).expect(201)).body.data.id;
+    const read = async () =>
+      (
+        await database.$queryRaw<{ lat: number; lng: number }[]>`
+          SELECT ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng
+          FROM farmer_plots WHERE id = ${id}::uuid`
+      )[0];
+    expect(await read()).toEqual({ lat: 17.385, lng: 78.4867 });
+    await as(token)
+      .patch("/farmers/me/plots/" + id)
+      .send({ latitude: 17.5, longitude: 78.25 })
+      .expect(200);
+    expect(await read()).toEqual({ lat: 17.5, lng: 78.25 });
+  });
+});

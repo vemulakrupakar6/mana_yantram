@@ -8,6 +8,7 @@ import type { RequestDetails, UserSummary } from "../auth/auth.types.js";
 import { attachFile, detachAndDelete, present as presentFile } from "../files/files.service.js";
 import { assertProviderEditable } from "../providers/provider-state.js";
 import { lockOwnProvider, providerIdOfUser } from "../providers/providers.repository.js";
+import { hasFutureWork, lockOperator } from "../scheduling/reservations.js";
 import type { CreateOperatorInput, UpdateOperatorInput } from "./operators.schema.js";
 
 type Tx = Prisma.TransactionClient;
@@ -244,6 +245,16 @@ async function setOperatorStatus(
     });
     if (!operator) throw notFound();
     if (!(await lockUser(tx, operator.userId))) throw notFound();
+    if (status === "INACTIVE") {
+      // Assigning takes the same lock, so no job can slip in between the check and the change.
+      await lockOperator(tx, id);
+      if (await hasFutureWork(tx, { operatorId: id }))
+        throw new AppError(
+          409,
+          "OPERATOR_HAS_JOBS",
+          "This operator has upcoming jobs. Assign them to someone else first.",
+        );
+    }
     await tx.operator.update({ where: { id }, data: { status } });
     if (status === "INACTIVE") {
       const now = new Date();

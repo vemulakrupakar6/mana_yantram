@@ -9,6 +9,7 @@ import { AppLogo, LanguageSwitcher } from "@/components/common/branding";
 import { ErrorState, FullPageLoader, UserAvatar } from "@/components/common/shared";
 import { Button } from "@/components/ui/button";
 import { LogoutButton } from "@/components/navigation/LogoutButton";
+import { NotificationBell } from "@/components/navigation/NotificationBell";
 import { portalMenus } from "@/components/navigation/menus";
 import { useAuth } from "@/stores/auth";
 import { roleLabels, type Portal } from "@/types/auth";
@@ -38,6 +39,7 @@ export function Topbar({ toggle }: { toggle?: { open: boolean; change: () => voi
       </div>
       <div className="topbar-actions">
         <LanguageSwitcher />
+        <NotificationBell />
         <Link className="topbar-account" to="/profile" aria-label={t("profile")}>
           <UserAvatar name={name} />
           <span>

@@ -48,7 +48,7 @@ describe("write routes", () => {
           );
       }
     }
-    // A floor that catches the parser silently finding nothing (there are 53 write routes today).
+    // A floor that catches the parser silently finding nothing (well over 50 write routes today).
     expect(total).toBeGreaterThanOrEqual(50);
     expect(unguarded).toEqual([]);
   });

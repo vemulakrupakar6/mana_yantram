@@ -963,6 +963,110 @@ h3 {
 .dash-menu-toggle {
   display: none !important;
 }
+/* With the notification bell the phone topbar is too narrow for the logo text: keep the mark and
+   leave the name to screen readers, so the logo link keeps its accessible name. */
+@media (max-width: 440px) {
+  .dash-topbar .logo-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* Notification bell (Milestone 4) */
+.notification-bell {
+  position: relative;
+}
+.notification-bell > .button {
+  position: relative;
+}
+.notification-badge {
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #b42318;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 19px;
+  text-align: center;
+}
+.notification-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 40;
+  width: min(380px, calc(100vw - 24px));
+  max-height: min(70vh, 520px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.14);
+}
+.notification-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+.notification-panel h2 {
+  font-size: 1rem;
+  font-weight: 700;
+}
+.notification-list {
+  overflow-y: auto;
+}
+.notification-item + .notification-item {
+  border-top: 1px solid var(--color-border);
+}
+.notification-button {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 14px;
+  text-align: left;
+}
+.notification-button:hover,
+.notification-button:focus-visible {
+  background: var(--mint);
+}
+.notification-item.unread .notification-text strong {
+  color: var(--dark-green);
+}
+.notification-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.notification-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.notification-text time {
+  font-size: 0.8rem;
+}
+.notification-empty {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 12px;
+  color: var(--muted);
+}
 .dashboard-frame {
   display: grid;
   grid-template-columns: minmax(217px, 235px) minmax(0, 1fr);
@@ -1396,4 +1500,531 @@ a.side-item:not(.active):hover {
   border-top: 1px solid var(--border, #cbd5e1);
   box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.06);
   z-index: 5;
+}
+
+/* Admin settings tabs, tier editor and grouped settings (Milestone 4) */
+.settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--color-border);
+}
+.settings-tab {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 14px;
+  border-bottom: 3px solid transparent;
+  font-weight: 650;
+  color: var(--muted);
+}
+.settings-tab.active,
+.settings-tab[aria-current="page"] {
+  border-bottom-color: var(--green);
+  color: var(--dark-green);
+}
+.section-heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tier-editor {
+  display: grid;
+  gap: 10px;
+}
+.tier-editor legend,
+.settings-legend {
+  font-weight: 700;
+  font-size: 1.05rem;
+  padding: 0 4px;
+}
+.tier-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+.settings-group {
+  border: 1px solid var(--color-border);
+}
+.checkbox-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+}
+.checkbox-row input {
+  width: 20px;
+  height: 20px;
+}
+
+/* ---------------------------- Milestone 4 · P1 search ---------------------------- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.search-filters {
+  margin-top: 12px;
+}
+.search-filters summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.results-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.results-toolbar h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.results-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.inline-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.segmented {
+  display: inline-flex;
+  gap: 4px;
+}
+.result-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.result-card {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+}
+.result-main h3 {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+.result-main p {
+  margin: 0 0 4px;
+}
+.result-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.result-price {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  text-align: end;
+}
+.result-price strong {
+  font-size: 1.2rem;
+  color: var(--dark-green);
+}
+.service-photo {
+  width: 96px;
+  height: 72px;
+  border-radius: var(--radius-md);
+  background: var(--mint);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--green);
+}
+.service-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photo-strip {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+}
+.photo-strip .service-photo {
+  width: 180px;
+  height: 130px;
+}
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+.map-view {
+  width: 100%;
+  height: min(70vh, 560px);
+  min-height: 320px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+}
+.map-loading {
+  display: grid;
+  place-items: center;
+  background: var(--mint);
+}
+.map-fallback {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  background: var(--mint);
+}
+.map-plot-marker {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--yellow);
+  border: 3px solid var(--dark-green);
+  box-shadow: var(--shadow);
+}
+.map-popup {
+  display: grid;
+  gap: 6px;
+  font-family: var(--font-sans), "Noto Sans Telugu Variable", sans-serif;
+}
+.map-popup p {
+  margin: 0;
+}
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-weight: 600;
+}
+.hours-list {
+  list-style: none;
+  padding: 0;
+  max-width: 360px;
+}
+.hours-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.price-breakdown table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.price-breakdown th,
+.price-breakdown td {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
+}
+.price-breakdown th {
+  text-align: start;
+  font-weight: 500;
+}
+.price-breakdown td {
+  text-align: end;
+  white-space: nowrap;
+}
+.price-breakdown tfoot th,
+.price-breakdown tfoot td {
+  font-weight: 700;
+  border-bottom: 0;
+}
+.line-detail {
+  display: block;
+  font-size: 0.85rem;
+}
+.price-due {
+  font-weight: 600;
+}
+.estimate-result {
+  display: grid;
+  gap: 8px;
+  max-width: 560px;
+}
+.availability-ok {
+  color: var(--dark-green);
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .result-card {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+  .result-card .service-photo {
+    width: 72px;
+    height: 56px;
+  }
+  .result-price {
+    grid-column: 1 / -1;
+    justify-items: start;
+    text-align: start;
+  }
+}
+
+/* ---------- bookings (M4 P2) ---------- */
+.booking-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.booking-card-link {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  color: inherit;
+  text-decoration: none;
+}
+.booking-card-link:hover {
+  border-color: var(--dark-green);
+}
+.booking-card-link:focus-visible {
+  outline: 3px solid var(--dark-green);
+  outline-offset: 2px;
+}
+.booking-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.booking-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.booking-next {
+  margin: 0;
+  padding: 10px 14px;
+  border-inline-start: 4px solid var(--dark-green);
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  font-weight: 600;
+}
+.booking-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 18px;
+  border-inline-start: 2px solid var(--color-border);
+  display: grid;
+  gap: 12px;
+}
+.booking-timeline li {
+  position: relative;
+  display: grid;
+  gap: 2px;
+}
+.booking-timeline li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -24px;
+  top: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--dark-green);
+}
+.pre-wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.alt-list li {
+  padding: 4px 0;
+}
+
+/* ---------- payments (M4 P3) ---------- */
+.pay-advance {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.payment-list li {
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+.refund-processed {
+  color: var(--dark-green);
+  font-weight: 600;
+}
+.refund-failed {
+  color: #b42318;
+  font-weight: 600;
+}
+
+/* ---------- scheduling (M4 P4) ---------- */
+.reschedule-panel {
+  border-left: 4px solid #c2410c;
+}
+.cal-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 20px;
+}
+.cal-toolbar .form-field {
+  min-width: 220px;
+  margin: 0;
+}
+.cal-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cal-scroll {
+  overflow-x: auto;
+}
+.cal-grid {
+  width: 100%;
+  min-width: 880px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.cal-grid th,
+.cal-grid td {
+  border: 1px solid var(--color-border);
+  padding: 6px;
+  vertical-align: top;
+  text-align: left;
+  font-size: 0.85rem;
+}
+.cal-grid thead th {
+  background: var(--color-background);
+  font-weight: 600;
+}
+.cal-grid tbody th {
+  width: 130px;
+}
+.cal-grid tbody th .muted {
+  display: block;
+  font-weight: 400;
+}
+.cal-grid .cal-today {
+  background: #e6f2ea;
+}
+.cal-entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.cal-entry {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+.cal-job {
+  background: #eef6f0;
+  border-left: 3px solid var(--color-primary);
+}
+.cal-job a {
+  display: grid;
+  gap: 2px;
+  color: inherit;
+  text-decoration: none;
+}
+.cal-job a:hover strong,
+.cal-job a:focus-visible strong {
+  text-decoration: underline;
+}
+.cal-block {
+  background: repeating-linear-gradient(135deg, #f3f4f6, #f3f4f6 6px, #e5e7eb 6px, #e5e7eb 12px);
+  border-left: 3px solid #6b7280;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+}
+.cal-block .muted {
+  grid-column: 1 / -1;
+}
+.cal-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.cal-days {
+  display: grid;
+  gap: 16px;
+}
+.cal-days h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+/* ---------- completion & settlement (P5) ---------- */
+.final-bill .account-facts {
+  margin-bottom: 12px;
+}
+.settlement {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  max-width: 420px;
+}
+.settlement div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.settlement dt {
+  color: var(--muted);
+}
+.settlement dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.settlement-total {
+  border-top: 1px solid var(--color-border);
+  padding-top: 6px;
+  font-weight: 700;
+}
+.settlement-total dt {
+  color: var(--color-foreground);
+}
+.amount-in {
+  color: var(--green);
+  font-weight: 600;
+}
+.badge-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }

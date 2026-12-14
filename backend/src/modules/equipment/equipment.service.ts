@@ -6,6 +6,8 @@ import type { RequestDetails, UserSummary } from "../auth/auth.types.js";
 import { attachFile, detachAndDelete, present as presentFile } from "../files/files.service.js";
 import { assertWithinRateCap } from "../rate-caps/rate-caps.service.js";
 import { assertProviderEditable } from "../providers/provider-state.js";
+import { lockUnits } from "../bookings/bookings.repository.js";
+import { hasFutureWork } from "../scheduling/reservations.js";
 import { lockOwnProvider, providerIdOfUser } from "../providers/providers.repository.js";
 import {
   serviceSchema,
@@ -260,6 +262,22 @@ async function setEquipmentStatus(
     const provider = await lockOwnProvider(tx, user.id);
     assertProviderEditable(provider, "equipment");
     await ownedEquipment(tx, provider.id, id);
+    if (status === "INACTIVE") {
+      const units = await tx.equipmentUnit.findMany({
+        where: { equipmentId: id },
+        select: { id: true },
+      });
+      await lockUnits(
+        tx,
+        units.map((u) => u.id),
+      );
+      if (await hasFutureWork(tx, { unit: { equipmentId: id } }))
+        throw new AppError(
+          409,
+          "EQUIPMENT_HAS_BOOKINGS",
+          "This machine has upcoming bookings. Finish, move or cancel them first.",
+        );
+    }
     await tx.equipment.update({ where: { id }, data: { status } });
     await audited(
       tx,
@@ -383,6 +401,15 @@ export async function updateUnit(
     if (!unit) throw notFound();
     if (input.droneUin != null && !equipment.category.requiresPilotLicence)
       throw invalid("droneUin", "A drone UIN applies only to drone equipment.");
+    if (input.status === "INACTIVE") {
+      await lockUnits(tx, [unitId]);
+      if (await hasFutureWork(tx, { equipmentUnitId: unitId }))
+        throw new AppError(
+          409,
+          "UNIT_HAS_BOOKINGS",
+          "This unit has upcoming bookings. Move them to another unit or cancel them first.",
+        );
+    }
     await tx.equipmentUnit.update({ where: { id: unitId }, data: input });
     await audited(tx, details, user, "EQUIPMENT_UNIT_UPDATED", equipmentId, {
       unitId,

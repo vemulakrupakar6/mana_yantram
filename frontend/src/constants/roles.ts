@@ -26,6 +26,7 @@ export const permissions = {
   providerVerify: "provider.verify",
   providerSuspend: "provider.suspend",
   farmerView: "farmer.view",
+  bookingView: "booking.view",
   farmerRegisterAssisted: "farmer.register_assisted",
   settingsManage: "settings.manage",
 } as const;

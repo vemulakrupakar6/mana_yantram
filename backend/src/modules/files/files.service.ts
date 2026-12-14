@@ -130,9 +130,27 @@ async function mayReadProviderFile(user: UserSummary, providerId: string) {
   });
   return { allowed: Boolean(inScope), officer: true };
 }
+/**
+ * Farmers browsing search results may see the photos of listed equipment (implementation plan §7):
+ * an attached, undeleted photo of ACTIVE equipment whose provider is APPROVED.
+ */
+async function isListedEquipmentPhoto(user: UserSummary, file: StoredFile) {
+  if (!user.roles.includes("FARMER")) return false;
+  if (file.bucket !== "EQUIPMENT_PHOTO" || file.entityType !== "equipment" || file.deletedAt)
+    return false;
+  const photo = await database.equipmentPhoto.findFirst({
+    where: {
+      fileId: file.id,
+      equipment: { status: "ACTIVE", provider: { status: "APPROVED" } },
+    },
+    select: { fileId: true },
+  });
+  return Boolean(photo);
+}
 export async function readableFile(user: UserSummary, id: string, details: RequestDetails) {
   const file = await database.storedFile.findUnique({ where: { id } });
   if (!file) throw notFound();
+  if (file.ownerUserId !== user.id && (await isListedEquipmentPhoto(user, file))) return file;
   const providerId = file.entityType ? await resolveProviderId(file) : null;
   const owner = file.ownerUserId === user.id;
   const viaProvider = providerId ? await mayReadProviderFile(user, providerId) : null;

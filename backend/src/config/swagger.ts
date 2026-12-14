@@ -15,6 +15,7 @@ import {
   operation,
 } from "./swagger-helpers.js";
 import { milestone3Paths, milestone3Schemas, milestone3Tags } from "./swagger-m3.js";
+import { milestone4Paths, milestone4Schemas, milestone4Tags } from "./swagger-m4.js";
 
 const portal = (name: string) => ({
   get: operation({
@@ -38,10 +39,10 @@ export const openApi = {
     title: "Mana Yantram API",
     version: "1.0.0",
     description:
-      "Milestones 1 to 3. Session endpoints use a refresh cookie and an explicit CSRF header. Every write request needs the X-CSRF-Protection header.",
+      "Milestones 1 to 4. Session endpoints use a refresh cookie and an explicit CSRF header. Every write request needs the X-CSRF-Protection header.",
   },
   servers: [{ url: "/api/v1" }],
-  tags: milestone3Tags,
+  tags: [...milestone3Tags, ...milestone4Tags],
   components: {
     securitySchemes: { bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" } },
     parameters: {
@@ -101,6 +102,7 @@ export const openApi = {
         createdAt: { ...string, format: "date-time" },
       }),
       ...milestone3Schemas,
+      ...milestone4Schemas,
       ProfileUpdate: {
         ...object(
           {
@@ -220,5 +222,6 @@ export const openApi = {
     "/portals/operator": portal("operator"),
     "/portals/admin": portal("department"),
     ...milestone3Paths,
+    ...milestone4Paths,
   },
 };

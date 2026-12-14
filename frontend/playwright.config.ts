@@ -46,6 +46,10 @@ export default defineConfig({
         STORAGE_ROOT: storageRoot,
         SEED_DEMO_USERS: "false",
         LOG_LEVEL: "silent",
+        // Payments go through the in-process fake gateway (never allowed in production).
+        PAYMENT_GATEWAY: "fake",
+        // The booking spec drives every step itself; background jobs would only race it.
+        SCHEDULER_ENABLED: "false",
       },
     },
     {

@@ -51,6 +51,7 @@ export const permissions = {
   farmerView: "farmer.view",
   farmerRegisterAssisted: "farmer.register_assisted",
   settingsManage: "settings.manage",
+  bookingView: "booking.view",
 } as const;
 export const permissionDescriptions: Record<string, string> = {
   "portal:department": "Access the department portal.",
@@ -64,9 +65,10 @@ export const permissionDescriptions: Record<string, string> = {
   "farmer.view": "View farmers within jurisdiction.",
   "farmer.register_assisted": "Register farmers on their behalf.",
   "settings.manage": "Manage application settings such as rate caps.",
+  "booking.view": "View bookings, payments and disputes within jurisdiction (read-only).",
 };
 const p = permissions;
-const officerView = [p.portalDepartment, p.providerView, p.farmerView];
+const officerView = [p.portalDepartment, p.providerView, p.farmerView, p.bookingView];
 /** Explicit role -> permission grants. The seed syncs the database to this matrix. */
 export const rolePermissions: Record<RoleCode, readonly string[]> = {
   SUPER_ADMIN: [

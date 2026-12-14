@@ -4,6 +4,8 @@ import { app } from "./app.js";
 import { database } from "./config/database.js";
 import { env } from "./config/env.js";
 import { logger } from "./config/logger.js";
+import { Scheduler } from "./jobs/scheduler.js";
+import { tasks } from "./jobs/tasks.js";
 
 const server = app.listen(env.PORT, (error?: Error) => {
   if (error) {
@@ -25,6 +27,8 @@ function cleanFiles() {
 }
 const fileCleanup = setInterval(cleanFiles, 60 * 60_000).unref();
 cleanFiles();
+const scheduler = new Scheduler(tasks);
+if (env.SCHEDULER_ENABLED) scheduler.start();
 let stopping = false;
 function shutdown() {
   if (stopping) return;
@@ -36,7 +40,10 @@ function shutdown() {
     process.exit(1);
   }, 10_000).unref();
   server.close(() => {
-    void database.$disconnect().finally(() => clearTimeout(deadline));
+    void scheduler
+      .stop()
+      .then(() => database.$disconnect())
+      .finally(() => clearTimeout(deadline));
   });
 }
 process.on("SIGINT", shutdown);

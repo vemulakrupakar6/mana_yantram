@@ -143,6 +143,22 @@ export async function createBlock(
       throw new AppError(409, "BLOCK_OVERLAP", "That period overlaps an existing block.", [
         { field: "startsAt", message: "That period overlaps an existing block." },
       ]);
+    const booked = await tx.jobAssignment.findFirst({
+      where: {
+        equipmentUnitId: unitId,
+        status: "ACTIVE",
+        startsAt: { lt: endsAt },
+        endsAt: { gt: startsAt },
+      },
+      select: { id: true },
+    });
+    if (booked)
+      throw new AppError(
+        409,
+        "BLOCK_CONFLICTS_BOOKING",
+        "This unit is reserved for a booking in that period. Cancel or move the booking first.",
+        [{ field: "startsAt", message: "This unit is reserved for a booking in that period." }],
+      );
     const block = await tx.availabilityBlock.create({
       data: {
         equipmentUnitId: unitId,

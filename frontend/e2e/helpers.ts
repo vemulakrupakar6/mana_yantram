@@ -48,6 +48,10 @@ export async function createDepartmentUser(
   });
   return username;
 }
+/** Clears the test database's rate-limit counters (as `db:test:prepare` does), for specs that register many accounts. */
+export async function clearRateLimits() {
+  await database.authRateLimit.deleteMany({});
+}
 export async function closeDatabase() {
   await database.$disconnect();
 }

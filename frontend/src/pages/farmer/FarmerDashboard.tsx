@@ -55,7 +55,7 @@ export function FarmerDashboard() {
             <p className="muted">{t("categoryBody")}</p>
           </div>
           <Button variant="outline" asChild>
-            <Link to="/services">{t("browse")}</Link>
+            <Link to="/farmer/search">{t("browse")}</Link>
           </Button>
         </div>
         <ServiceCards />

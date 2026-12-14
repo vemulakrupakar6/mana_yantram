@@ -13,7 +13,15 @@ import {
 const widths = [360, 768, 1440];
 
 const routes: Record<string, string[]> = {
-  farmer: ["/farmer/dashboard", "/farmer/profile", "/farmer/plots", "/farmer/plots/new"],
+  farmer: [
+    "/farmer/dashboard",
+    "/farmer/profile",
+    "/farmer/plots",
+    "/farmer/plots/new",
+    "/farmer/search",
+    "/farmer/bookings",
+    "/farmer/payments",
+  ],
   provider: [
     "/provider/dashboard",
     "/provider/profile",
@@ -25,6 +33,9 @@ const routes: Record<string, string[]> = {
     "/provider/operators",
     "/provider/operators/new",
     "/provider/availability",
+    "/provider/bookings",
+    "/provider/calendar",
+    "/provider/earnings",
   ],
   officer: [
     "/admin/dashboard",
@@ -32,6 +43,7 @@ const routes: Record<string, string[]> = {
     "/admin/farmers",
     "/admin/users",
     "/admin/users/new",
+    "/admin/bookings",
   ],
   agent: [
     "/admin/dashboard",

@@ -3,7 +3,13 @@ import { database } from "../src/config/database.js";
 import { env } from "../src/config/env.js";
 import { resolve } from "node:path";
 import { permissionDescriptions, rolePermissions, roleNames } from "../src/modules/rbac/roles.js";
-import { categories, crops, documentTypes, operations } from "./masters-data.js";
+import {
+  categories,
+  crops,
+  documentTypes,
+  operations,
+  rejectionReasons,
+} from "./masters-data.js";
 import { importGeoCsv } from "../src/modules/masters/geo-import.js";
 import { hashPassword } from "../src/utils/password.js";
 import type { RoleCode } from "@prisma/client";
@@ -79,6 +85,12 @@ async function seedMasters() {
         where: { code },
         create: { code, nameEn, nameTe },
         update: { nameEn, nameTe },
+      });
+    for (const [index, [code, nameEn, nameTe]] of rejectionReasons.entries())
+      await tx.rejectionReason.upsert({
+        where: { code },
+        create: { code, nameEn, nameTe, sortOrder: index },
+        update: { nameEn, nameTe, sortOrder: index },
       });
     // Created once; never overwritten so an admin's choice survives a re-seed.
     await tx.appSetting.upsert({

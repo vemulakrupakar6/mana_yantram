@@ -16,6 +16,8 @@ process.env.COOKIE_SAME_SITE = "lax";
 process.env.CORS_ORIGIN = "http://localhost:5173";
 process.env.FIELD_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 process.env.AADHAAR_HASH_KEY = "test-aadhaar-hash-key-0123456789abcdef";
+process.env.PAYMENT_GATEWAY = "fake";
+process.env.SCHEDULER_ENABLED = "false";
 process.env.STORAGE_ROOT = join(tmpdir(), "mana-yantram-test-" + process.pid);
 mkdirSync(process.env.STORAGE_ROOT, { recursive: true });
 process.env.DEMO_FIELD_AGENT_PASSWORD ??= randomBytes(9).toString("hex");

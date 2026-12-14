@@ -53,6 +53,17 @@ const config = z
       .min(32)
       .refine((key) => !key.startsWith("REPLACE_")),
     AUTH_MODE: z.literal("password").default("password"),
+    /** `fake` is for automated tests and browser tests only; production refuses it. */
+    PAYMENT_GATEWAY: z.enum(["razorpay", "fake"]).default("razorpay"),
+    RAZORPAY_KEY_ID: z
+      .string()
+      .regex(/^rzp_(test|live)_[A-Za-z0-9]+$/, "Must look like rzp_test_… or rzp_live_…")
+      .optional(),
+    RAZORPAY_KEY_SECRET: z.string().min(16).optional(),
+    SCHEDULER_ENABLED: z
+      .enum(["true", "false"])
+      .default("true")
+      .transform((value) => value === "true"),
     SEED_DEMO_USERS: z
       .enum(["true", "false"])
       .default("false")
@@ -67,6 +78,18 @@ const config = z
         code: "custom",
         path: ["COOKIE_SECURE"],
         message: "Must be true for production or SameSite=None",
+      });
+    }
+    if (value.PAYMENT_GATEWAY === "razorpay") {
+      for (const key of ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET"] as const)
+        if (!value[key])
+          ctx.addIssue({ code: "custom", path: [key], message: "Required for Razorpay payments" });
+    }
+    if (value.NODE_ENV === "production" && value.PAYMENT_GATEWAY === "fake") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["PAYMENT_GATEWAY"],
+        message: "The fake gateway is not allowed in production",
       });
     }
     if (value.NODE_ENV === "production" && value.SEED_DEMO_USERS) {

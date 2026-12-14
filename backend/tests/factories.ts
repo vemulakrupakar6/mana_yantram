@@ -20,6 +20,16 @@ export async function cleanupFactories() {
   });
   const ids = users.map((u) => u.id);
   // Foreign keys from provider data to users are RESTRICT, so remove provider-owned data first.
+  // Bookings restrict their farmer, provider, plot and equipment; events and assignments cascade.
+  const bookings = {
+    OR: [{ farmer: { userId: { in: ids } } }, { provider: { userId: { in: ids } } }],
+  };
+  // Payment rows restrict their booking (money records are never cascaded away in production).
+  await database.refund.deleteMany({ where: { booking: bookings } });
+  await database.paymentException.deleteMany({ where: { booking: bookings } });
+  await database.paymentTransaction.deleteMany({ where: { booking: bookings } });
+  await database.paymentOrder.deleteMany({ where: { booking: bookings } });
+  await database.booking.deleteMany({ where: bookings });
   await database.providerVerification.deleteMany({ where: { actorId: { in: ids } } });
   await database.operator.deleteMany({ where: { userId: { in: ids } } });
   await database.provider.deleteMany({ where: { userId: { in: ids } } });

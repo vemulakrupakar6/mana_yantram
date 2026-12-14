@@ -112,6 +112,17 @@ mastersRoutes.get("/crops", async (_req, res) => {
     }),
   );
 });
+mastersRoutes.get("/rejection-reasons", async (_req, res) => {
+  success(
+    res,
+    "Rejection reasons.",
+    await database.rejectionReason.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
+      select: { code: true, nameEn: true, nameTe: true },
+    }),
+  );
+});
 mastersRoutes.get("/ifsc/:ifsc", authenticate, rateLimit("ifsc", 120), async (req, res) => {
   const ifsc = String(req.params.ifsc).toUpperCase();
   const row = /^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)

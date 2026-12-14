@@ -12,33 +12,55 @@ Use base URL `http://localhost:5000/api/v1` in local development. Swagger UI is 
 - **Ownership and jurisdiction.** A resource that is not yours, and not inside an officer's jurisdiction, answers `404 NOT_FOUND` (never 403), so identifiers cannot be probed. Writes that carry a location answer `403 OUT_OF_JURISDICTION` when it is outside the caller's area.
 - **Money** is integer paise (rupees x 100). **Area** is acres with two decimals, returned as strings. **Location** is latitude 6 to 38 and longitude 68 to 98. **Working hours** are `HH:MM` (an end of `24:00` is allowed).
 - **Uploads** are two steps: `POST /files` (multipart) returns an id, and a later JSON body submits that id, which attaches the file. Unattached uploads are removed after 24 hours.
+- **Idempotency.** Every booking, payment, scheduling and completion write takes an `Idempotency-Key` header (a UUID). A repeat with the same key and body replays the first response; the same key with a different body answers `422 IDEMPOTENCY_KEY_REUSED`; a repeat while the first is still running answers `409 IDEMPOTENCY_IN_PROGRESS`. Keys are scoped to the user and kept for 48 hours.
+- **Time.** Dates are `YYYY-MM-DD` in India Standard Time (UTC+05:30, no daylight saving). Slots are `MORNING` (until 13:00), `AFTERNOON` (from 13:00) and `FULL_DAY`, cut by the provider's working hours. Instants are ISO 8601 in UTC.
+- **Contact details.** A provider sees the farmer's mobile, and the farmer the provider's and operator's, only from `CONFIRMED` onwards. Helpdesk users see every mobile number masked (`98XXXXXX10`) in the booking monitor.
+- **Payments** are Razorpay Checkout. `POST /payments/orders` creates an order and returns only the public key id; the browser opens Checkout and sends the result to `/payments/orders/{id}/verify`, which checks the signature on the server and then fetches the payment from Razorpay before crediting it. A background poller settles orders whose browser never came back. The Razorpay secret never leaves the server.
 - **Sensitive data.** Aadhaar numbers are never stored in full or returned (only the last four digits and a keyed hash). Bank account numbers are encrypted and returned masked; only `GET /admin/providers/{id}/bank-account/reveal` returns the number, and it is audited.
 
 ## Error codes
 
-| Code                                                            | Status | Meaning                                                                           |
-| --------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------- |
-| `VALIDATION_ERROR`                                              | 422    | Invalid input; `errors[]` lists the fields                                        |
-| `INVALID_CREDENTIALS`                                           | 401    | Wrong username or password (one generic message)                                  |
-| `ACCOUNT_DEACTIVATED`                                           | 403    | Correct password, but the account is deactivated                                  |
-| `PASSWORD_CHANGE_REQUIRED`                                      | 403    | A temporary password is still in force                                            |
-| `ACCESS_DENIED`                                                 | 403    | Role or permission missing                                                        |
-| `OUT_OF_JURISDICTION`                                           | 403    | The location is outside the caller's jurisdiction                                 |
-| `ROLE_NOT_GRANTABLE`                                            | 403    | The role is above the caller's level, or the account type cannot add it           |
-| `NOT_FOUND`                                                     | 404    | Missing, not yours, or outside your jurisdiction                                  |
-| `USERNAME_TAKEN`, `MOBILE_TAKEN`, `AADHAAR_TAKEN`               | 409    | Uniqueness conflicts, reported on the offending field                             |
-| `ROLE_EXISTS`, `PROFILE_EXISTS`, `SERVICE_EXISTS`, `CAP_EXISTS` | 409    | Already present                                                                   |
-| `PROFILE_REQUIRED`                                              | 409    | The farmer or provider profile has not been created yet                           |
-| `INVALID_STATE`                                                 | 409    | The action is not allowed in the provider's current status                        |
-| `BLOCK_OVERLAP`                                                 | 409    | The blocked period overlaps another for that unit                                 |
-| `APPLICATION_INCOMPLETE`                                        | 422    | Submit or approve before everything is in place; `errors[]` names what is missing |
-| `FILE_NOT_AVAILABLE`                                            | 422    | The file is not yours, is already attached, or is in the wrong bucket             |
-| `RATE_ABOVE_CAP`                                                | 422    | The rate exceeds the applicable cap (only while rate caps are enabled)            |
-| `PLOT_LIMIT`, `UNIT_LIMIT`                                      | 422    | Per-farmer plot limit, per-equipment unit limit                                   |
-| `FILE_TOO_LARGE`                                                | 413    | Over the size limit for the upload purpose                                        |
-| `FILE_TYPE_NOT_ALLOWED`                                         | 415    | The file's real type (from its bytes) is not allowed                              |
-| `RATE_LIMITED`                                                  | 429    | Too many attempts; see `Retry-After`                                              |
-| `STORAGE_UNAVAILABLE`                                           | 503    | Readiness only: the file storage folder is missing or not writable                |
+| Code                                                                                                                                         | Status | Meaning                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `VALIDATION_ERROR`                                                                                                                           | 422    | Invalid input; `errors[]` lists the fields                                                                                                                   |
+| `INVALID_CREDENTIALS`                                                                                                                        | 401    | Wrong username or password (one generic message)                                                                                                             |
+| `ACCOUNT_DEACTIVATED`                                                                                                                        | 403    | Correct password, but the account is deactivated                                                                                                             |
+| `PASSWORD_CHANGE_REQUIRED`                                                                                                                   | 403    | A temporary password is still in force                                                                                                                       |
+| `ACCESS_DENIED`                                                                                                                              | 403    | Role or permission missing                                                                                                                                   |
+| `OUT_OF_JURISDICTION`                                                                                                                        | 403    | The location is outside the caller's jurisdiction                                                                                                            |
+| `ROLE_NOT_GRANTABLE`                                                                                                                         | 403    | The role is above the caller's level, or the account type cannot add it                                                                                      |
+| `NOT_FOUND`                                                                                                                                  | 404    | Missing, not yours, or outside your jurisdiction                                                                                                             |
+| `USERNAME_TAKEN`, `MOBILE_TAKEN`, `AADHAAR_TAKEN`                                                                                            | 409    | Uniqueness conflicts, reported on the offending field                                                                                                        |
+| `ROLE_EXISTS`, `PROFILE_EXISTS`, `SERVICE_EXISTS`, `CAP_EXISTS`                                                                              | 409    | Already present                                                                                                                                              |
+| `PROFILE_REQUIRED`                                                                                                                           | 409    | The farmer or provider profile has not been created yet                                                                                                      |
+| `INVALID_STATE`                                                                                                                              | 409    | The action is not allowed in the provider's current status                                                                                                   |
+| `BLOCK_OVERLAP`                                                                                                                              | 409    | The blocked period overlaps another for that unit                                                                                                            |
+| `APPLICATION_INCOMPLETE`                                                                                                                     | 422    | Submit or approve before everything is in place; `errors[]` names what is missing                                                                            |
+| `FILE_NOT_AVAILABLE`                                                                                                                         | 422    | The file is not yours, is already attached, or is in the wrong bucket                                                                                        |
+| `RATE_ABOVE_CAP`                                                                                                                             | 422    | The rate exceeds the applicable cap (only while rate caps are enabled)                                                                                       |
+| `PLOT_LIMIT`, `UNIT_LIMIT`                                                                                                                   | 422    | Per-farmer plot limit, per-equipment unit limit                                                                                                              |
+| `FILE_TOO_LARGE`                                                                                                                             | 413    | Over the size limit for the upload purpose                                                                                                                   |
+| `FILE_TYPE_NOT_ALLOWED`                                                                                                                      | 415    | The file's real type (from its bytes) is not allowed                                                                                                         |
+| `RATE_LIMITED`                                                                                                                               | 429    | Too many attempts; see `Retry-After`                                                                                                                         |
+| `SLOT_UNAVAILABLE`                                                                                                                           | 409    | The machine cannot do the work on that date and slot; `errors[]` says why (`NOT_WORKING_DAY`, `SLOT_TOO_SHORT`, `NEEDS_FULL_DAY`, `TOO_LONG`, `UNAVAILABLE`) |
+| `DUPLICATE_REQUEST`                                                                                                                          | 409    | The plot already has an open request for that work and date                                                                                                  |
+| `TOO_LATE_TO_REQUEST`                                                                                                                        | 409    | The provider would have no time left to answer before the slot                                                                                               |
+| `PROVIDER_NOT_ACTIVE`, `EQUIPMENT_INACTIVE`                                                                                                  | 409    | The provider is no longer approved, or the machine is no longer active                                                                                       |
+| `REQUEST_EXPIRED`                                                                                                                            | 409    | The provider's answer came after the accept deadline                                                                                                         |
+| `UNIT_NOT_AVAILABLE`, `NO_RESERVATION`                                                                                                       | 409    | No free unit for the window, or the booking has lost its reserved unit                                                                                       |
+| `OPERATOR_BUSY`                                                                                                                              | 409    | The operator already has a job at that time                                                                                                                  |
+| `BLOCK_CONFLICTS_BOOKING`                                                                                                                    | 409    | The blocked period overlaps a reserved job                                                                                                                   |
+| `EQUIPMENT_HAS_BOOKINGS`, `UNIT_HAS_BOOKINGS`, `OPERATOR_HAS_JOBS`                                                                           | 409    | Cannot deactivate while future jobs depend on it                                                                                                             |
+| `RESCHEDULE_PENDING`, `RESCHEDULE_LIMIT`, `RESCHEDULE_OWN_REQUEST`, `RESCHEDULE_NOT_PENDING`, `RESCHEDULE_EXPIRED`, `TOO_LATE_TO_RESCHEDULE` | 409    | Reschedule rules: one open request, a maximum number, the other party answers, before the slot                                                               |
+| `TOO_EARLY_TO_START`                                                                                                                         | 409    | The job can be started only on the booked day (IST)                                                                                                          |
+| `CASH_NOT_ALLOWED`                                                                                                                           | 409    | The balance of this online booking must be paid online (booking setting `allowCashBalance` is off)                                                           |
+| `PAYMENT_WINDOW_CLOSED`                                                                                                                      | 409    | The time to pay the advance has run out                                                                                                                      |
+| `PAYMENT_SIGNATURE_INVALID`                                                                                                                  | 422    | The Checkout signature did not verify                                                                                                                        |
+| `PAYMENT_GATEWAY_UNAVAILABLE`                                                                                                                | 502    | Razorpay could not be reached; try again                                                                                                                     |
+| `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`                                                                                         | 422    | Missing `Idempotency-Key`, or the key was used with a different body                                                                                         |
+| `IDEMPOTENCY_IN_PROGRESS`, `CONFLICT_RETRY`                                                                                                  | 409    | The same request is still running, or a concurrent change won; retry                                                                                         |
+| `RULE_CONFLICT`, `LAST_STATEWIDE_RULE`                                                                                                       | 409    | Cancellation rules: an overlapping version, or the last statewide rule                                                                                       |
+| `STORAGE_UNAVAILABLE`                                                                                                                        | 503    | Readiness only: the file storage folder is missing or not writable                                                                                           |
 
 ## Provider application status
 
@@ -52,6 +74,21 @@ Use base URL `http://localhost:5000/api/v1` in local development. Swagger UI is 
 | Operators and availability blocks                        | yes              | yes                  | yes       | locked                 |
 
 Approval needs every required document and the bank account accepted. Returning needs a remark, a field remark, or a returned item. Rejecting needs remarks. Only `provider.view` holders in the provider's jurisdiction can see an application; `provider.verify` allows review, approve, return, reject and the bank reveal; `provider.suspend` allows suspend, blacklist and reinstate.
+
+## Booking lifecycle
+
+A farmer's request starts `REQUESTED`. The provider **accepts** it before the accept deadline (an online booking then waits in `AWAITING_ADVANCE` until the advance is paid; a cash booking goes straight to `CONFIRMED`), **rejects** it with a reason, or lets it `EXPIRE`. The provider then **assigns** an operator (or themself) and a unit (`SCHEDULED`; reassigning is allowed). On the day the operator or provider **starts** the job (`IN_PROGRESS`) and **submits** the area actually worked (`WORK_SUBMITTED`), which fixes the final bill. The farmer **confirms** (or it completes automatically after the review window), giving `COMPLETED` with the balance due; once the balance is paid online, or cash is recorded by the provider and confirmed by the farmer, the booking is `CLOSED`. A farmer can **dispute** submitted work or a cash record (`DISPUTED`, read-only until support resolves it). Either side can **cancel** until the job starts; the refund of an advance follows the cancellation tiers snapshotted on the booking when it was requested, and a provider cancellation always refunds in full. Confirmed and scheduled bookings can be **moved** by a reschedule request that the other side accepts or declines.
+
+| Payment status                   | Meaning                                                 |
+| -------------------------------- | ------------------------------------------------------- |
+| `NOT_DUE`                        | Nothing to pay yet (requested, or cash booking)         |
+| `ADVANCE_DUE`                    | Accepted online booking waiting for the advance         |
+| `ADVANCE_PAID`                   | Advance captured                                        |
+| `BALANCE_DUE`                    | Work confirmed; the rest of the final bill is due       |
+| `CASH_RECORDED`                  | The provider recorded cash; waiting for the farmer      |
+| `PAID`                           | Fully settled                                           |
+| `REFUND_PENDING`                 | A refund has been started with Razorpay                 |
+| `REFUNDED`, `PARTIALLY_REFUNDED` | After a cancellation or an advance above the final bill |
 
 ## Endpoints
 
@@ -124,6 +161,7 @@ Approval needs every required document and the bank account accepted. Returning 
 | GET /masters/document-types         | Public | Active document types                                                |
 | GET /masters/crops                  | Public | Active crops                                                         |
 | GET /masters/ifsc/{ifsc}            | Bearer | Look up an IFSC in the optional directory                            |
+| GET /masters/rejection-reasons      | Public | Reasons a provider can give when declining a request                 |
 
 ### Files
 
@@ -229,3 +267,102 @@ Approval needs every required document and the bank account accepted. Returning 
 | POST /admin/providers/{id}/suspend                  | Bearer, permission `provider.suspend` | Suspend an approved provider                                      |
 | POST /admin/providers/{id}/blacklist                | Bearer, permission `provider.suspend` | Blacklist an approved or suspended provider (final)               |
 | POST /admin/providers/{id}/reinstate                | Bearer, permission `provider.suspend` | Reinstate a suspended provider                                    |
+
+### Search
+
+| Method and path           | Access                 | Purpose                                                                     |
+| ------------------------- | ---------------------- | --------------------------------------------------------------------------- |
+| GET /search/services      | Bearer                 | Services that can do the job on your plot, date and slot, ranked            |
+| GET /search/services/map  | Bearer                 | The same results as GeoJSON, one point per provider at about 1 km precision |
+| GET /search/services/{id} | Bearer                 | A listed service: provider, equipment, photos, rate card and coverage       |
+| POST /pricing/estimate    | Bearer and CSRF header | Price breakdown for one service on your plot (the booking charges the same) |
+
+### Bookings
+
+| Method and path                     | Access                 | Purpose                                                            |
+| ----------------------------------- | ---------------------- | ------------------------------------------------------------------ |
+| POST /bookings                      | Bearer and CSRF header | Request a booking (priced on the server, same as the estimate)     |
+| GET /bookings                       | Bearer                 | Your bookings                                                      |
+| GET /bookings/{id}                  | Bearer                 | One of your bookings, with its timeline                            |
+| GET /bookings/{id}/alternatives     | Bearer                 | Other services for the same job after a rejection or expiry        |
+| POST /bookings/{id}/cancel          | Bearer and CSRF header | Cancel your booking (refund by the snapshotted cancellation terms) |
+| GET /provider/bookings              | Bearer                 | Requests and bookings for your machines                            |
+| GET /provider/bookings/{id}         | Bearer                 | One booking for your machines                                      |
+| POST /provider/bookings/{id}/accept | Bearer and CSRF header | Accept a request and reserve a unit                                |
+| POST /provider/bookings/{id}/reject | Bearer and CSRF header | Decline a request with a reason                                    |
+| POST /provider/bookings/{id}/cancel | Bearer and CSRF header | Cancel an accepted booking (the farmer is refunded in full)        |
+
+### Scheduling
+
+| Method and path                                                | Access                 | Purpose                                                             |
+| -------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------- |
+| GET /provider/bookings/{id}/assign-options                     | Bearer                 | Units and operators for the assign dialog, marked free or busy      |
+| POST /provider/bookings/{id}/assign                            | Bearer and CSRF header | Assign an operator (or yourself), optionally moving to another unit |
+| POST /bookings/{id}/reschedule-requests                        | Bearer and CSRF header | Ask the provider to move the booking                                |
+| POST /bookings/{id}/reschedule-requests/{rid}/respond          | Bearer and CSRF header | Accept or decline the other party's request to move the booking     |
+| POST /provider/bookings/{id}/reschedule-requests               | Bearer and CSRF header | Ask the farmer to move the booking                                  |
+| POST /provider/bookings/{id}/reschedule-requests/{rid}/respond | Bearer and CSRF header | Accept or decline the other party's request to move the booking     |
+| GET /provider/calendar                                         | Bearer                 | Your units, reserved work and blocked periods (at most 31 days)     |
+| GET /operator/jobs                                             | Bearer                 | The operator's upcoming or past jobs                                |
+| GET /operator/jobs/{id}                                        | Bearer                 | One job: place, directions, farmer contact while it is yours        |
+
+### Completion
+
+| Method and path                            | Access                 | Purpose                                                              |
+| ------------------------------------------ | ---------------------- | -------------------------------------------------------------------- |
+| POST /provider/bookings/{id}/start         | Bearer and CSRF header | Start the job (SCHEDULED → IN_PROGRESS), from the booked day         |
+| POST /provider/bookings/{id}/submit-work   | Bearer and CSRF header | Record the work done and bill it (IN_PROGRESS → WORK_SUBMITTED)      |
+| POST /operator/jobs/{id}/start             | Bearer and CSRF header | Start the job (SCHEDULED → IN_PROGRESS), from the booked day         |
+| POST /operator/jobs/{id}/submit-work       | Bearer and CSRF header | Record the work done and bill it (IN_PROGRESS → WORK_SUBMITTED)      |
+| POST /bookings/{id}/confirm-completion     | Bearer and CSRF header | Accept the work and the final bill (WORK_SUBMITTED → COMPLETED)      |
+| POST /bookings/{id}/dispute                | Bearer and CSRF header | Dispute the work or the bill (WORK_SUBMITTED → DISPUTED, read-only)  |
+| POST /provider/bookings/{id}/cash-received | Bearer and CSRF header | Record the balance received in cash (payment status CASH_RECORDED)   |
+| POST /bookings/{id}/confirm-cash           | Bearer and CSRF header | Confirm paying the recorded cash; the booking closes                 |
+| POST /bookings/{id}/dispute-cash           | Bearer and CSRF header | Say the recorded cash was not paid (COMPLETED → DISPUTED, read-only) |
+
+### Money
+
+| Method and path        | Access | Purpose                                                                       |
+| ---------------------- | ------ | ----------------------------------------------------------------------------- |
+| GET /payments/history  | Bearer | Your online payments, refunds and cash payments, newest first                 |
+| GET /provider/earnings | Bearer | Completed jobs in a date range (at most 366 days): billed, fee, net, how paid |
+
+### Admin bookings
+
+| Method and path          | Access                            | Purpose                                                     |
+| ------------------------ | --------------------------------- | ----------------------------------------------------------- |
+| GET /admin/bookings      | Bearer, permission `booking.view` | Bookings in your jurisdiction                               |
+| GET /admin/bookings/{id} | Bearer, permission `booking.view` | One booking with payments, crew and completion (no actions) |
+
+### Payments
+
+| Method and path                   | Access                 | Purpose                                                                           |
+| --------------------------------- | ---------------------- | --------------------------------------------------------------------------------- |
+| POST /payments/orders             | Bearer and CSRF header | Get the Razorpay order to pay a booking's advance or balance (reuses an open one) |
+| POST /payments/orders/{id}/verify | Bearer and CSRF header | Report Checkout success; the server checks the signature and the payment itself   |
+| GET /payments/orders/{id}/status  | Bearer                 | Order and booking payment status (checks an open order with the gateway)          |
+
+### Notifications
+
+| Method and path                 | Access                 | Purpose                          |
+| ------------------------------- | ---------------------- | -------------------------------- |
+| GET /notifications              | Bearer                 | Your notifications, newest first |
+| GET /notifications/unread-count | Bearer                 | Number of unread notifications   |
+| POST /notifications/read-all    | Bearer and CSRF header | Mark every notification read     |
+| POST /notifications/{id}/read   | Bearer and CSRF header | Mark one notification read       |
+
+### Booking settings
+
+| Method and path             | Access                               | Purpose                      |
+| --------------------------- | ------------------------------------ | ---------------------------- |
+| GET /admin/settings/booking | Bearer, permission `settings.manage` | Current booking settings     |
+| PUT /admin/settings/booking | Bearer, permission `settings.manage` | Replace the booking settings |
+
+### Cancellation rules
+
+| Method and path                                | Access                               | Purpose                                                          |
+| ---------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------- |
+| GET /admin/cancellation-rules                  | Bearer, permission `settings.manage` | List cancellation rule versions                                  |
+| POST /admin/cancellation-rules                 | Bearer, permission `settings.manage` | Publish a cancellation rule version                              |
+| GET /admin/cancellation-rules/preview          | Bearer, permission `settings.manage` | Refund % that applies for a cancellation h hours before the slot |
+| POST /admin/cancellation-rules/{id}/deactivate | Bearer, permission `settings.manage` | Switch off a current or scheduled rule version                   |

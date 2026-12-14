@@ -32,6 +32,20 @@ import { providersRoutes } from "./modules/providers/providers.routes.js";
 import { filesRoutes } from "./modules/files/files.routes.js";
 import { mastersRoutes } from "./modules/masters/masters.routes.js";
 import { adminUsersRoutes } from "./modules/admin-users/admin-users.routes.js";
+import { pricingRoutes, searchRoutes } from "./modules/search/search.routes.js";
+import { notificationsRoutes } from "./modules/notifications/notifications.routes.js";
+import { settingsAdminRoutes } from "./modules/settings/settings.routes.js";
+import { farmerBookingRoutes, providerBookingRoutes } from "./modules/bookings/bookings.routes.js";
+import { paymentsRoutes } from "./modules/payments/payments.routes.js";
+import {
+  adminBookingsRoutes,
+  paymentHistoryRoutes,
+  providerEarningsRoutes,
+} from "./modules/completion/completion.routes.js";
+import {
+  operatorJobsRoutes,
+  providerCalendarRoutes,
+} from "./modules/scheduling/scheduling.routes.js";
 
 export const app = express();
 app.disable("x-powered-by");
@@ -58,7 +72,8 @@ app.use(
     credentials: true,
     origin: (origin, callback) =>
       callback(null, Boolean(origin && env.CORS_ORIGIN.includes(origin))),
-    allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Protection"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Protection", "Idempotency-Key"],
+    exposedHeaders: ["Idempotent-Replayed"],
   }),
 );
 app.use(
@@ -81,12 +96,24 @@ app.use("/api/v1/providers/me/equipment", equipmentRoutes);
 app.use("/api/v1/providers/me/operators", providerOperatorsRoutes);
 app.use("/api/v1/providers/me", availabilityRoutes);
 app.use("/api/v1/providers", providersRoutes);
+app.use("/api/v1/operator/jobs", operatorJobsRoutes);
 app.use("/api/v1/operator", operatorSelfRoutes);
 app.use("/api/v1/farmers", farmersRoutes);
 app.use("/api/v1/assisted/farmers", assistedRoutes);
 app.use("/api/v1/admin/farmers", adminFarmersRoutes);
 app.use("/api/v1/admin/providers", adminProvidersRoutes);
+app.use("/api/v1/notifications", notificationsRoutes);
+app.use("/api/v1/search", searchRoutes);
+app.use("/api/v1/pricing", pricingRoutes);
+app.use("/api/v1/bookings", farmerBookingRoutes);
+app.use("/api/v1/provider/bookings", providerBookingRoutes);
+app.use("/api/v1/provider/calendar", providerCalendarRoutes);
+app.use("/api/v1/provider/earnings", providerEarningsRoutes);
+app.use("/api/v1/admin/bookings", adminBookingsRoutes);
+app.use("/api/v1/payments/history", paymentHistoryRoutes);
+app.use("/api/v1/payments", paymentsRoutes);
 app.use("/api/v1/admin", rateCapAdminRoutes);
+app.use("/api/v1/admin", settingsAdminRoutes);
 app.use("/api/v1/admin/users", adminUsersRoutes);
 if (env.NODE_ENV === "development") {
   app.get("/api-docs/openapi.json", (_req, res) => {
