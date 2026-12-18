@@ -140,7 +140,9 @@ async function seed() {
   });
   await seedMasters();
   // Sample geography (fake LGD codes prefixed "T") so dev and test work. Real data: db:import-geo.
-  await importGeoCsv(resolve(import.meta.dirname, "data/geo.sample.csv"));
+  // `--no-sample-geo` skips it, for a database that will be filled with real geography.
+  if (!process.argv.includes("--no-sample-geo"))
+    await importGeoCsv(resolve(import.meta.dirname, "data/geo.sample.csv"));
   if (env.SEED_DEMO_USERS) {
     const firstDistrict = await database.district.findFirstOrThrow({
       where: { lgdCode: "T001" },

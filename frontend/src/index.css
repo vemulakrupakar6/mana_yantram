@@ -2028,3 +2028,42 @@ a.side-item:not(.active):hover {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* ------------------------------ Master data admin ------------------------------ */
+.breadcrumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+}
+.breadcrumbs li:not(:last-child)::after {
+  content: "›";
+  margin-left: 6px;
+}
+.breadcrumbs a {
+  color: var(--green);
+  font-weight: 650;
+}
+.form-success {
+  border: 1px solid #b7e0c3;
+  color: #145630;
+  background: #e8f7ed;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 0.93rem;
+}
+.check-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 2px 14px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.check-list legend {
+  font-weight: 650;
+  margin-bottom: 4px;
+}

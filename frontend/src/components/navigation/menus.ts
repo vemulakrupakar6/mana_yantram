@@ -81,7 +81,7 @@ export const portalMenus: Record<Portal, MenuItem[]> = {
     { label: "payments", icon: WalletCards },
     { label: "grievances", icon: CircleHelp },
     { label: "reports", icon: TrendingUp },
-    { label: "masters", icon: Database },
+    { label: "masters", icon: Database, href: "/admin/masters", permission: "settings.manage" },
     { label: "userRoles", icon: Users, href: "/admin/users", permission: "users.manage" },
     { label: "auditLogs", icon: ClipboardCheck },
     { label: "settings", icon: Settings, href: "/admin/settings", permission: "settings.manage" },

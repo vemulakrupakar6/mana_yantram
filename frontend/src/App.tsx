@@ -138,6 +138,33 @@ const BookingSettingsPage = lazy(() =>
     default: m.BookingSettingsPage,
   })),
 );
+const MastersLayout = lazy(() =>
+  import("@/pages/admin/masters/MastersLayout").then((m) => ({ default: m.MastersLayout })),
+);
+const DistrictsPage = lazy(() =>
+  import("@/pages/admin/masters/GeographyPages").then((m) => ({ default: m.DistrictsPage })),
+);
+const MandalsPage = lazy(() =>
+  import("@/pages/admin/masters/GeographyPages").then((m) => ({ default: m.MandalsPage })),
+);
+const VillagesPage = lazy(() =>
+  import("@/pages/admin/masters/GeographyPages").then((m) => ({ default: m.VillagesPage })),
+);
+const CategoriesPage = lazy(() =>
+  import("@/pages/admin/masters/CategoriesPage").then((m) => ({ default: m.CategoriesPage })),
+);
+const OperationsPage = lazy(() =>
+  import("@/pages/admin/masters/CatalogPages").then((m) => ({ default: m.OperationsPage })),
+);
+const DocumentTypesPage = lazy(() =>
+  import("@/pages/admin/masters/CatalogPages").then((m) => ({ default: m.DocumentTypesPage })),
+);
+const CropsPage = lazy(() =>
+  import("@/pages/admin/masters/CatalogPages").then((m) => ({ default: m.CropsPage })),
+);
+const RejectionReasonsPage = lazy(() =>
+  import("@/pages/admin/masters/CatalogPages").then((m) => ({ default: m.RejectionReasonsPage })),
+);
 const UserCreatePage = lazy(() =>
   import("@/pages/admin/users/UserPages").then((m) => ({ default: m.UserCreatePage })),
 );
@@ -316,6 +343,17 @@ export default function App() {
                 <Route path="users/:userId" element={<UserDetailPage />} />
               </Route>
               <Route element={<PermissionGuard permission={permissions.settingsManage} />}>
+                <Route path="masters" element={<MastersLayout />}>
+                  <Route index element={<Navigate to="geography" replace />} />
+                  <Route path="geography" element={<DistrictsPage />} />
+                  <Route path="geography/:districtId" element={<MandalsPage />} />
+                  <Route path="geography/:districtId/:mandalId" element={<VillagesPage />} />
+                  <Route path="categories" element={<CategoriesPage />} />
+                  <Route path="operations" element={<OperationsPage />} />
+                  <Route path="documents" element={<DocumentTypesPage />} />
+                  <Route path="crops" element={<CropsPage />} />
+                  <Route path="reasons" element={<RejectionReasonsPage />} />
+                </Route>
                 <Route path="settings" element={<SettingsLayout />}>
                   <Route index element={<RateCapsPage />} />
                   <Route path="cancellation" element={<CancellationRulesPage />} />

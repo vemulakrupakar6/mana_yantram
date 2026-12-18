@@ -42,6 +42,7 @@ import {
   paymentHistoryRoutes,
   providerEarningsRoutes,
 } from "./modules/completion/completion.routes.js";
+import { masterAdminRoutes } from "./modules/master-admin/master-admin.routes.js";
 import {
   operatorJobsRoutes,
   providerCalendarRoutes,
@@ -75,6 +76,12 @@ app.use(
     allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Protection", "Idempotency-Key"],
     exposedHeaders: ["Idempotent-Replayed"],
   }),
+);
+// The geography CSV (about 10,000 villages) is sent as text/csv, so this one path takes a larger body.
+// It must come first: the JSON parser below skips a request whose body is already read.
+app.use(
+  "/api/v1/admin/masters/geography/import",
+  express.text({ type: ["text/csv", "text/plain"], limit: "8mb" }),
 );
 app.use(
   express.json({ limit: "32kb" }),
@@ -112,6 +119,7 @@ app.use("/api/v1/provider/earnings", providerEarningsRoutes);
 app.use("/api/v1/admin/bookings", adminBookingsRoutes);
 app.use("/api/v1/payments/history", paymentHistoryRoutes);
 app.use("/api/v1/payments", paymentsRoutes);
+app.use("/api/v1/admin/masters", masterAdminRoutes);
 app.use("/api/v1/admin", rateCapAdminRoutes);
 app.use("/api/v1/admin", settingsAdminRoutes);
 app.use("/api/v1/admin/users", adminUsersRoutes);

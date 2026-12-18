@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { equipmentApi } from "@/api/equipment.api";
 import { farmersApi } from "@/api/farmers.api";
 import {
@@ -151,6 +151,9 @@ const estimate: Estimate = {
 };
 
 beforeEach(async () => {
+  // The dates below must stay inside the booking window, so the clock is pinned (only Date, so
+  // timers and user-event keep working).
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-01T05:00:00Z") });
   await setLanguage("en");
   vi.resetAllMocks();
   vi.mocked(farmersApi.plots).mockResolvedValue([plot]);
@@ -223,6 +226,8 @@ const renderAt = (path: string) =>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+
+afterEach(() => vi.useRealTimers());
 
 describe("search page", () => {
   test("searches from the form, keeps the filters in the URL and lists priced results", async () => {

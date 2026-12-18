@@ -56,6 +56,11 @@ const labels: Record<string, string> = {
   EQUIPMENT_HAS_BOOKINGS: "errEquipmentHasBookings",
   TOO_EARLY_TO_START: "errTooEarlyToStart",
   CASH_NOT_ALLOWED: "errCashNotAllowed",
+  LGD_CODE_TAKEN: "errLgdCodeTaken",
+  CODE_TAKEN: "errCodeTaken",
+  PARENT_INACTIVE: "errParentInactive",
+  PROTECTED_MASTER: "errProtectedMaster",
+  OPERATION_IN_USE: "errOperationInUse",
 };
 export function errorKey(error: unknown) {
   return axios.isAxiosError<ApiError>(error)

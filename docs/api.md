@@ -60,6 +60,10 @@ Use base URL `http://localhost:5000/api/v1` in local development. Swagger UI is 
 | `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`                                                                                         | 422    | Missing `Idempotency-Key`, or the key was used with a different body                                                                                         |
 | `IDEMPOTENCY_IN_PROGRESS`, `CONFLICT_RETRY`                                                                                                  | 409    | The same request is still running, or a concurrent change won; retry                                                                                         |
 | `RULE_CONFLICT`, `LAST_STATEWIDE_RULE`                                                                                                       | 409    | Cancellation rules: an overlapping version, or the last statewide rule                                                                                       |
+| `LGD_CODE_TAKEN`, `CODE_TAKEN`                                                                                                               | 409    | Master data: that LGD code or code is already used                                                                                                           |
+| `PARENT_INACTIVE`                                                                                                                            | 409    | A mandal or village cannot be reactivated while its district or mandal is inactive                                                                           |
+| `PROTECTED_MASTER`                                                                                                                           | 409    | The app needs this master entry (ID proof, bank proof, registration certificate, "Other"), so it cannot be deactivated                                       |
+| `OPERATION_IN_USE`                                                                                                                           | 409    | An equipment listing uses this operation under the category, so it cannot be removed from it                                                                 |
 | `STORAGE_UNAVAILABLE`                                                                                                                        | 503    | Readiness only: the file storage folder is missing or not writable                                                                                           |
 
 ## Provider application status
@@ -366,3 +370,33 @@ A farmer's request starts `REQUESTED`. The provider **accepts** it before the ac
 | POST /admin/cancellation-rules                 | Bearer, permission `settings.manage` | Publish a cancellation rule version                              |
 | GET /admin/cancellation-rules/preview          | Bearer, permission `settings.manage` | Refund % that applies for a cancellation h hours before the slot |
 | POST /admin/cancellation-rules/{id}/deactivate | Bearer, permission `settings.manage` | Switch off a current or scheduled rule version                   |
+
+### Master data
+
+| Method and path                                      | Access                               | Purpose                                                                         |
+| ---------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------- |
+| GET /admin/masters/geography/districts               | Bearer, permission `settings.manage` | All districts with mandal and village counts                                    |
+| POST /admin/masters/geography/districts              | Bearer, permission `settings.manage` | Add a district                                                                  |
+| PATCH /admin/masters/geography/districts/{id}        | Bearer, permission `settings.manage` | Rename, deactivate or reactivate a district                                     |
+| GET /admin/masters/geography/districts/{id}/mandals  | Bearer, permission `settings.manage` | A district's mandals, with village counts                                       |
+| POST /admin/masters/geography/districts/{id}/mandals | Bearer, permission `settings.manage` | Add a mandal                                                                    |
+| PATCH /admin/masters/geography/mandals/{id}          | Bearer, permission `settings.manage` | Rename, deactivate or reactivate a mandal                                       |
+| GET /admin/masters/geography/mandals/{id}/villages   | Bearer, permission `settings.manage` | A mandal's villages                                                             |
+| POST /admin/masters/geography/mandals/{id}/villages  | Bearer, permission `settings.manage` | Add a village                                                                   |
+| PATCH /admin/masters/geography/villages/{id}         | Bearer, permission `settings.manage` | Rename, deactivate or reactivate a village                                      |
+| POST /admin/masters/geography/import                 | Bearer, permission `settings.manage` | Bulk load districts, mandals and villages from a CSV (text/csv body)            |
+| GET /admin/masters/crops                             | Bearer, permission `settings.manage` | All crops, including inactive ones                                              |
+| POST /admin/masters/crops                            | Bearer, permission `settings.manage` | Add a crop                                                                      |
+| PATCH /admin/masters/crops/{id}                      | Bearer, permission `settings.manage` | Rename, deactivate or reactivate a crop                                         |
+| GET /admin/masters/operations                        | Bearer, permission `settings.manage` | All operations, including inactive ones                                         |
+| POST /admin/masters/operations                       | Bearer, permission `settings.manage` | Add an operation                                                                |
+| PATCH /admin/masters/operations/{id}                 | Bearer, permission `settings.manage` | Rename, change the default pricing basis, deactivate or reactivate an operation |
+| GET /admin/masters/document-types                    | Bearer, permission `settings.manage` | All document types, including inactive ones                                     |
+| POST /admin/masters/document-types                   | Bearer, permission `settings.manage` | Add a document type                                                             |
+| PATCH /admin/masters/document-types/{code}           | Bearer, permission `settings.manage` | Rename, reorder, deactivate or reactivate a document type                       |
+| GET /admin/masters/rejection-reasons                 | Bearer, permission `settings.manage` | All rejection reasons, including inactive ones                                  |
+| POST /admin/masters/rejection-reasons                | Bearer, permission `settings.manage` | Add a rejection reason                                                          |
+| PATCH /admin/masters/rejection-reasons/{code}        | Bearer, permission `settings.manage` | Rename, reorder, deactivate or reactivate a rejection reason                    |
+| GET /admin/masters/categories                        | Bearer, permission `settings.manage` | All service categories with their operations and documents                      |
+| POST /admin/masters/categories                       | Bearer, permission `settings.manage` | Add a service category                                                          |
+| PATCH /admin/masters/categories/{id}                 | Bearer, permission `settings.manage` | Change a service category, its operations and its required documents            |

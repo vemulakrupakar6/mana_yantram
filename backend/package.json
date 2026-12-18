@@ -18,6 +18,7 @@
     "db:import-ifsc": "tsx scripts/import-ifsc.ts",
     "admin:create": "tsx scripts/create-admin.ts",
     "db:seed": "tsx prisma/seed.ts",
+    "db:seed:fresh": "tsx prisma/seed.ts --no-sample-geo",
     "db:test:prepare": "tsx tests/setup.ts",
     "perf:search": "tsx scripts/perf-search.ts"
   },

@@ -52,6 +52,12 @@ export async function createDepartmentUser(
 export async function clearRateLimits() {
   await database.authRateLimit.deleteMany({});
 }
+/** Removes places created by a spec (villages first: the foreign keys restrict deletes). */
+export async function deleteGeography(districtLgd: string) {
+  await database.village.deleteMany({ where: { mandal: { district: { lgdCode: districtLgd } } } });
+  await database.mandal.deleteMany({ where: { district: { lgdCode: districtLgd } } });
+  await database.district.deleteMany({ where: { lgdCode: districtLgd } });
+}
 export async function closeDatabase() {
   await database.$disconnect();
 }
@@ -86,7 +92,9 @@ export async function actor(browser: Browser, username?: string) {
   // Diagnostics: any rejected API call is printed with the actor, which makes session problems traceable.
   page.on("response", (response) => {
     if (response.url().includes("/api/v1/") && [401, 403, 429].includes(response.status()))
-      console.log(`[e2e] ${username ?? "anonymous"} ${response.status()} ${response.request().method()} ${response.url().replace(apiBase, "")}`);
+      console.log(
+        `[e2e] ${username ?? "anonymous"} ${response.status()} ${response.request().method()} ${response.url().replace(apiBase, "")}`,
+      );
   });
   if (username) {
     await login(page, username);

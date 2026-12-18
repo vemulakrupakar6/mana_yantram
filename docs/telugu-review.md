@@ -75,3 +75,8 @@ Phase P5 (completion, balance and cash, payment history, earnings, booking monit
 - Please check in particular, because they carry money or commitments: `bkConfirmWorkDue`, `bkConfirmWorkRefund`, `bkConfirmCashText` ("confirm only if you paid it"), `bkDisputeCashText`, `bkRecordCashText`, `bkAutoCompleteAt` (the booking completes on its own), `bkNext_BALANCE_DUE_farmer` and `earnNet` ("your earnings", net of the platform fee).
 
 Phase P6 (hardening) adds no new interface strings. The end-to-end tests exercise the English strings only; the Telugu versions of every Milestone 4 key listed above still need the department's review before go-live.
+
+Master-data administration screens (Master data menu) additions:
+
+- `frontend/src/locales/te.json`: tab names (`mastersTab*`), geography pages (`geo*`, `lgdCode`, `lgdCodeHint`, `breadcrumb`), the common master fields and messages (`master*`, `nameEnglish`, `nameTelugu`), the CSV import panel (`import*`), the category, operation, document, crop and reason pages (`categor*`, `operation*`, `document*`, `docScope*`, `crop*`, `reason*`, `requiresPilotLicence`) and five errors (`errLgdCodeTaken`, `errCodeTaken`, `errParentInactive`, `errProtectedMaster`, `errOperationInUse`).
+- Please check in particular: `masterDeactivateBody` (what deactivating does), `importHelp` and `importDone` (what an import changes), and `errProtectedMaster`. These screens are for administrators only.
