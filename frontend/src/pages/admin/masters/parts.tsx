@@ -9,6 +9,15 @@ import type { ApiError } from "@/types/auth";
 /** Query key prefix for everything on the master data pages. */
 export const MASTERS = "admin-masters";
 
+export function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /**
  * The text to show for a failed save. A 422 carries a specific message from the server (for a
  * file import: which row is wrong), which is shown as sent; other problems use the translated text.

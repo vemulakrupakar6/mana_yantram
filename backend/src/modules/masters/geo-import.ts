@@ -23,8 +23,8 @@ export class GeoImportError extends Error {}
 
 const BATCH = 500;
 export const MAX_IMPORT_ROWS = 60_000;
-const lgdPattern = /^[A-Za-z0-9]{1,10}$/;
-const limits: Record<string, number> = {
+export const geoLgdPattern = /^[A-Za-z0-9]{1,10}$/;
+export const geoNameLimits: Record<string, number> = {
   district_en: 100,
   district_te: 100,
   mandal_en: 100,
@@ -47,9 +47,9 @@ function validate(rows: Record<string, string>[]) {
     for (const column of columns)
       if (!row[column]) throw new GeoImportError(line + column + " is empty.");
     for (const column of ["district_lgd", "mandal_lgd", "village_lgd"])
-      if (!lgdPattern.test(row[column]))
+      if (!geoLgdPattern.test(row[column]))
         throw new GeoImportError(line + column + " must be 1 to 10 letters or digits.");
-    for (const [column, max] of Object.entries(limits))
+    for (const [column, max] of Object.entries(geoNameLimits))
       if (row[column].length > max)
         throw new GeoImportError(line + column + " is longer than " + max + " characters.");
     const mandalOwner = mandalDistrict.get(row.mandal_lgd);

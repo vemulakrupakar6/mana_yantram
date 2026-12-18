@@ -18,6 +18,8 @@ vi.mock("@/api/master-admin.api", () => ({
     createMandal: vi.fn(),
     updateMandal: vi.fn(),
     importGeography: vi.fn(),
+    importGeographyWorkbook: vi.fn(),
+    geographyWorkbookTemplate: vi.fn(),
     operations: vi.fn(),
     createOperation: vi.fn(),
     updateOperation: vi.fn(),
@@ -152,6 +154,60 @@ test("the import button needs a file and sends its text", async () => {
   await user.click(screen.getByRole("button", { name: "Import file" }));
   await waitFor(() => expect(api.importGeography).toHaveBeenCalledWith(csv));
   expect(await screen.findByText(/Import complete/)).toBeInTheDocument();
+});
+test("uploads separate Excel files with their selected parents", async () => {
+  api.importGeographyWorkbook.mockResolvedValue({ created: 1, updated: 0, unchanged: 0 });
+  api.mandals.mockResolvedValue({
+    district,
+    items: [
+      { id: "m1", lgdCode: "1001", nameEn: "Boath", nameTe: "బోథ్", isActive: true, villageCount: 4 },
+    ],
+  });
+  const user = userEvent.setup();
+  renderAt("/g", "/g", <DistrictsPage />);
+  const excel = screen.getByRole("region", { name: "Import from Excel" });
+  const submit = within(excel).getByRole("button", { name: "Upload Excel file" });
+  const file = new File(["test workbook"], "locations.xlsx");
+  const upload = () => user.upload(within(excel).getByLabelText("Excel file"), file);
+
+  await upload();
+  await user.click(submit);
+  await waitFor(() =>
+    expect(api.importGeographyWorkbook).toHaveBeenCalledWith("districts", file, undefined),
+  );
+  expect(await within(excel).findByRole("status")).toHaveTextContent("Added 1");
+
+  await user.click(within(excel).getByRole("button", { name: "Import mandals" }));
+  await upload();
+  expect(submit).toBeDisabled();
+  await user.selectOptions(within(excel).getByLabelText("District"), district.id);
+  await user.click(submit);
+  await waitFor(() =>
+    expect(api.importGeographyWorkbook).toHaveBeenCalledWith("mandals", file, district.id),
+  );
+  await within(excel).findByText(/already matched 0/);
+
+  await user.click(within(excel).getByRole("button", { name: "Import villages" }));
+  await upload();
+  await user.selectOptions(within(excel).getByLabelText("District"), district.id);
+  const mandal = within(excel).getByLabelText("Mandal");
+  await within(excel).findByRole("option", { name: "Boath (1001)" });
+  expect(submit).toBeDisabled();
+  await user.selectOptions(mandal, "m1");
+  await user.click(submit);
+  await waitFor(() =>
+    expect(api.importGeographyWorkbook).toHaveBeenCalledWith("villages", file, "m1"),
+  );
+  await within(excel).findByText(/already matched 0/);
+
+  await user.click(
+    within(excel).getByRole("checkbox", { name: "Use worksheet names to assign parents" }),
+  );
+  expect(within(excel).queryByLabelText("Mandal")).not.toBeInTheDocument();
+  await user.click(submit);
+  await waitFor(() =>
+    expect(api.importGeographyWorkbook).toHaveBeenCalledWith("villages", file, undefined),
+  );
 });
 test("mandals page shows the district in its heading and breadcrumb", async () => {
   api.mandals.mockResolvedValue({

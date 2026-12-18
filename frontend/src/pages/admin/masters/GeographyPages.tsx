@@ -18,7 +18,8 @@ import { FormField } from "@/components/forms/fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useLocalizedName } from "@/hooks/useLocalizedName";
-import { ActiveButton, MASTERS, useProblemText, useRefreshMasters } from "./parts";
+import { ActiveButton, downloadBlob, MASTERS, useProblemText, useRefreshMasters } from "./parts";
+import { GeographyWorkbookImport } from "./GeographyWorkbookImport";
 
 const lgdPattern = /^[A-Za-z0-9]{1,10}$/;
 type Entity = "district" | "mandal" | "village";
@@ -256,12 +257,7 @@ function ImportPanel() {
     );
   };
   const download = () => {
-    const url = URL.createObjectURL(new Blob(["﻿" + templateText], { type: "text/csv" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "geography-template.csv";
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(new Blob(["﻿" + templateText], { type: "text/csv" }), "geography-template.csv");
   };
   return (
     <section className="form-stack panel dashboard-section" aria-labelledby="geo-import">
@@ -358,6 +354,7 @@ export function DistrictsPage() {
           />
         )}
       </Loaded>
+      <GeographyWorkbookImport districts={districts.data ?? []} />
       <ImportPanel />
     </>
   );

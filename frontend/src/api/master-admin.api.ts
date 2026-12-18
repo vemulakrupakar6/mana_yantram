@@ -25,6 +25,12 @@ export interface GeoImportResult {
   villages: number;
   created: { districts: number; mandals: number; villages: number };
 }
+export type GeoWorkbookLevel = "districts" | "mandals" | "villages";
+export interface GeoWorkbookResult {
+  created: number;
+  updated: number;
+  unchanged: number;
+}
 
 export interface CropRow {
   id: string;
@@ -105,6 +111,22 @@ export const masterAdminApi = {
         transformRequest: [(data: unknown) => data],
       })
     ).data.data,
+  importGeographyWorkbook: async (level: GeoWorkbookLevel, file: File, parentId?: string) =>
+    (
+      await api.post<ApiResponse<GeoWorkbookResult>>(base + "/geography/excel/" + level, file, {
+        headers: {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        },
+        params: { parentId },
+        timeout: 180_000,
+      })
+    ).data.data,
+  geographyWorkbookTemplate: async (level: GeoWorkbookLevel) =>
+    (
+      await api.get<Blob>(base + "/geography/excel/" + level + "/template", {
+        responseType: "blob",
+      })
+    ).data,
 
   crops: () => get<CropRow[]>("/crops"),
   createCrop: (body: Pick<CropRow, "code" | "nameEn" | "nameTe">) => post<CropRow>("/crops", body),

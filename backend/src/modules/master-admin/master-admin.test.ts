@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import ExcelJS from "exceljs";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { app } from "../../app.js";
@@ -13,6 +14,7 @@ import {
   signIn,
 } from "../../../tests/factories.js";
 import { providerSession } from "../../../tests/provider-setup.js";
+import { xlsxMediaType, type GeoWorkbookLevel } from "../masters/geo-workbook.js";
 
 /** Rows these tests create all carry a Z prefix (LGD codes) or ZT_ (master codes) for cleanup. */
 const lgd = () => "Z" + String(randomInt(0, 1e8)).padStart(8, "0");
@@ -249,6 +251,135 @@ describe("geography import", () => {
     );
     // Not text/csv: the body is not read as a file.
     await as(token).post("/admin/masters/geography/import").send({ csv: header }).expect(422);
+  });
+});
+
+describe("geography Excel import", () => {
+  const path = "/admin/masters/geography/excel/";
+  const send = (level: GeoWorkbookLevel, body: Buffer, parentId?: string) =>
+    as(token)
+      .post(path + level)
+      .query({ parentId })
+      .set("Content-Type", xlsxMediaType)
+      .send(body);
+  const columns = (entity: string) => [entity + "_lgd", entity + "_en", entity + "_te"];
+  const makeWorkbook = async (entity: string, sheets: { name: string; rows: string[][] }[]) => {
+    const workbook = new ExcelJS.Workbook();
+    for (const { name, rows } of sheets) {
+      workbook.addWorksheet(name).addRows([columns(entity), ...rows]);
+    }
+    return Buffer.from(await workbook.xlsx.writeBuffer());
+  };
+  const entry = (lgdCode: string) => [lgdCode, names.nameEn, names.nameTe];
+
+  it("provides an Excel template for each level", async () => {
+    for (const [level, entity] of [
+      ["districts", "district"],
+      ["mandals", "mandal"],
+      ["villages", "village"],
+    ]) {
+      const response = await as(token)
+        .get(path + level + "/template")
+        .buffer(true)
+        .parse((res, callback) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          res.on("end", () => callback(null, Buffer.concat(chunks)));
+        })
+        .expect("Content-Type", xlsxMediaType)
+        .expect("Content-Disposition", new RegExp(level + "-template.xlsx"))
+        .expect(200);
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(Uint8Array.from(response.body as Buffer).buffer);
+      const [sheet] = workbook.worksheets;
+      expect([1, 2, 3].map((column) => sheet.getCell(1, column).text)).toEqual(columns(entity));
+      expect(sheet.getColumn(1).numFmt).toBe("@");
+    }
+  });
+
+  it("imports each level, resolves both parent modes, and updates names by LGD code", async () => {
+    const [d1, d2, m1, m2, v1, v2] = Array.from({ length: 6 }, lgd);
+    const districts = await makeWorkbook("district", [
+      { name: "Districts", rows: [entry(d1), entry(d2)] },
+    ]);
+    await send("districts", districts)
+      .expect(200)
+      .expect((res) => expect(res.body.data).toEqual({ created: 2, updated: 0, unchanged: 0 }));
+    const mandals = await makeWorkbook("mandal", [
+      { name: d1, rows: [entry(m1)] },
+      { name: d2, rows: [entry(m2)] },
+    ]);
+    await send("mandals", mandals)
+      .expect(200)
+      .expect((res) => expect(res.body.data).toEqual({ created: 2, updated: 0, unchanged: 0 }));
+    const firstMandal = await database.mandal.findUniqueOrThrow({
+      where: { lgdCode: m1 },
+      include: { district: true },
+    });
+    expect(firstMandal.district.lgdCode).toBe(d1);
+
+    const firstVillages = await makeWorkbook("village", [{ name: "Villages", rows: [entry(v1)] }]);
+    await send("villages", firstVillages, firstMandal.id).expect(200);
+    await send("villages", firstVillages, firstMandal.id)
+      .expect(200)
+      .expect((res) => expect(res.body.data).toEqual({ created: 0, updated: 0, unchanged: 1 }));
+    const extraVillages = await makeWorkbook("village", [
+      { name: m1, rows: [[v1, "Renamed Village", names.nameTe]] },
+      { name: m2, rows: [entry(v2)] },
+    ]);
+    await send("villages", extraVillages)
+      .expect(200)
+      .expect((res) => expect(res.body.data).toEqual({ created: 1, updated: 1, unchanged: 0 }));
+    const villages = await database.village.findMany({
+      where: { lgdCode: { in: [v1, v2] } },
+      include: { mandal: { include: { district: true } } },
+    });
+    expect(villages.find((row) => row.lgdCode === v1)).toMatchObject({
+      nameEn: "Renamed Village",
+      nameTe: names.nameTe,
+      mandal: { lgdCode: m1 },
+    });
+    expect(villages.find((row) => row.lgdCode === v2)?.mandal.district.lgdCode).toBe(d2);
+  });
+
+  it("reports bad rows, unknown parents and conflicting assignments without saving the workbook", async () => {
+    const [added, existing, unknown] = Array.from({ length: 3 }, lgd);
+    const parent = await database.district.create({ data: { lgdCode: lgd(), ...names } });
+    const otherParent = await database.district.create({ data: { lgdCode: lgd(), ...names } });
+    await database.mandal.create({
+      data: { lgdCode: existing, districtId: otherParent.id, ...names },
+    });
+
+    const conflict = await makeWorkbook("mandal", [
+      { name: "Mandals", rows: [entry(added), entry(existing)] },
+    ]);
+    await send("mandals", conflict, parent.id)
+      .expect(422)
+      .expect((res) =>
+        expect(res.body.errors[0].message).toMatch(/Sheet "Mandals", row 3.*different district/),
+      );
+    const missingParent = await makeWorkbook("mandal", [{ name: unknown, rows: [entry(added)] }]);
+    await send("mandals", missingParent)
+      .expect(422)
+      .expect((res) =>
+        expect(res.body.errors[0].message).toContain(`Sheet "${unknown}": No district`),
+      );
+    const duplicate = await makeWorkbook("mandal", [
+      { name: parent.lgdCode, rows: [entry(added), entry(added)] },
+    ]);
+    await send("mandals", duplicate)
+      .expect(422)
+      .expect((res) => expect(res.body.errors[0].message).toMatch(/row 3.*also appears.*row 2/));
+    const wrongHeaders = await makeWorkbook("village", [{ name: "Mandals", rows: [entry(added)] }]);
+    await send("mandals", wrongHeaders, parent.id)
+      .expect(422)
+      .expect((res) =>
+        expect(res.body.errors[0].message).toMatch(/row 1.*mandal_lgd, mandal_en, mandal_te/),
+      );
+    expect(await database.mandal.findUnique({ where: { lgdCode: added } })).toBeNull();
+    expect(await database.mandal.findUnique({ where: { lgdCode: existing } })).toMatchObject({
+      districtId: otherParent.id,
+    });
   });
 });
 

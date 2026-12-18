@@ -1,4 +1,4 @@
-import { Router, type Request } from "express";
+import { raw, Router, type Request } from "express";
 import { z } from "zod";
 import { AppError } from "../../common/errors/app-error.js";
 import { success } from "../../common/responses/success.js";
@@ -7,6 +7,7 @@ import { requirePermission } from "../../middleware/authorize.js";
 import { protectCookieOperation } from "../../middleware/csrf.js";
 import { rateLimitUser } from "../../middleware/rate-limit.js";
 import { validate } from "../../middleware/validate.js";
+import { geoWorkbookLevels, geoWorkbookTemplate, xlsxMediaType } from "../masters/geo-workbook.js";
 import { permissions } from "../rbac/roles.js";
 import * as service from "./master-admin.service.js";
 
@@ -32,6 +33,11 @@ const code = (value: unknown) => {
 export const masterAdminRoutes = Router();
 const guard = [authenticate, requirePermission(permissions.settingsManage)];
 const write = [...guard, protectCookieOperation];
+const workbookLevel = (value: unknown) => {
+  const parsed = z.enum(geoWorkbookLevels).safeParse(value);
+  if (!parsed.success) throw new AppError(404, "NOT_FOUND", "Resource not found.");
+  return parsed.data;
+};
 
 /* geography */
 masterAdminRoutes.get("/geography/districts", ...guard, async (_req, res) => {
@@ -129,6 +135,33 @@ masterAdminRoutes.post(
       res,
       "Geography imported.",
       await service.importGeography(req.auth!, req.body, details(req)),
+    );
+  },
+);
+
+masterAdminRoutes.get("/geography/excel/:level/template", ...guard, async (req, res) => {
+  const level = workbookLevel(req.params.level);
+  res
+    .attachment(level + "-template.xlsx")
+    .type(xlsxMediaType)
+    .send(await geoWorkbookTemplate(level));
+});
+masterAdminRoutes.post(
+  "/geography/excel/:level",
+  ...write,
+  rateLimitUser("geo-excel-import", 10),
+  raw({ type: xlsxMediaType, limit: "8mb", inflate: false }),
+  async (req, res) => {
+    const level = workbookLevel(req.params.level);
+    if (!Buffer.isBuffer(req.body) || !req.body.length) {
+      const message = "Choose an Excel (.xlsx) workbook.";
+      throw new AppError(422, "VALIDATION_ERROR", message, [{ field: "file", message }]);
+    }
+    const parentId = req.query.parentId === undefined ? undefined : uuid(req.query.parentId);
+    success(
+      res,
+      "Geography imported.",
+      await service.importGeographyWorkbook(req.auth!, level, req.body, parentId, details(req)),
     );
   },
 );

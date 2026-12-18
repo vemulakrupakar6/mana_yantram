@@ -6,6 +6,11 @@ import { uniqueConstraint } from "../../utils/prisma-errors.js";
 import { audit } from "../auth/auth.repository.js";
 import type { RequestDetails, UserSummary } from "../auth/auth.types.js";
 import { GeoImportError, importGeoText } from "../masters/geo-import.js";
+import {
+  readGeoWorkbook,
+  saveGeoWorkbook,
+  type GeoWorkbookLevel,
+} from "../masters/geo-workbook.js";
 
 /**
  * Administration of the master data every other module reads: geography, crops, service
@@ -359,6 +364,37 @@ export async function importGeography(actor: UserSummary, csv: string, details: 
     record(tx, details, actor, "MASTER_IMPORTED", "geography", undefined, { ...result, created }),
   );
   return { ...result, created };
+}
+
+export async function importGeographyWorkbook(
+  actor: UserSummary,
+  level: GeoWorkbookLevel,
+  file: Buffer,
+  parentId: string | undefined,
+  details: RequestDetails,
+) {
+  try {
+    const sheets = await readGeoWorkbook(file, level, parentId);
+    return await database.$transaction(
+      async (tx) => {
+        const result = await saveGeoWorkbook(tx, level, sheets, parentId);
+        await record(tx, details, actor, "MASTER_IMPORTED", "geography", undefined, {
+          format: "xlsx",
+          level,
+          parentId: parentId ?? null,
+          ...result,
+        });
+        return result;
+      },
+      { timeout: 120_000 },
+    );
+  } catch (error) {
+    if (error instanceof GeoImportError) throw invalid("file", error.message);
+    if (uniqueConstraint(error)) {
+      throw invalid("file", "A location was added during this import. Upload the workbook again.");
+    }
+    throw error;
+  }
 }
 
 /* --------------------------------- crops ---------------------------------- */
