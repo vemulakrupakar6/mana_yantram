@@ -7,6 +7,7 @@ import type {
   BankAccount,
   FieldRemarks,
   ProviderDocumentRow,
+  ProviderChangeRequest,
   ProviderStatus,
   ProviderType,
 } from "@/types/provider";
@@ -35,6 +36,7 @@ export interface AdminProviderRow {
   district: GeoItem;
   mandal: GeoItem;
   pendingDocs: number;
+  pendingChanges?: boolean;
 }
 export interface ReviewEquipment {
   id: string;
@@ -83,6 +85,7 @@ export interface AdminProviderDetail {
   }[];
   documents: ProviderDocumentRow[];
   history: HistoryItem[];
+  changeRequest?: ProviderChangeRequest | null;
 }
 export interface VerifyPayload {
   action: "APPROVE" | "RETURN" | "REJECT";

@@ -67,6 +67,7 @@ export interface Provider {
   } | null;
   counts: { equipment: number; units: number; operators: number };
   editable: { profile: boolean; equipment: boolean; coverage: boolean; operators: boolean };
+  changeRequest?: ProviderChangeRequest | null;
 }
 export interface ProviderProfilePayload {
   type: ProviderType;
@@ -83,6 +84,17 @@ export interface ProviderProfilePayload {
   baseLongitude: number;
   registrationNo?: string | null;
   gstin?: string | null;
+}
+export interface ProviderChangeRequest {
+  id: string;
+  revision: number;
+  status: "DRAFT" | "SUBMITTED" | "RETURNED";
+  remarks: string | null;
+  submittedAt: string | null;
+  profile: Partial<ProviderProfilePayload>;
+  location: { district: GeoItem; mandal: GeoItem; village: GeoItem } | null;
+  bankAccount: BankAccount | null;
+  documents: { documentTypeCode: string; nameEn: string; nameTe: string; file: FileRef | null }[];
 }
 export interface ProviderDocumentRow {
   documentTypeCode: string;

@@ -12,6 +12,14 @@ import { assertProviderEditable, isEditable } from "./provider-state.js";
 import { lockOwnProvider, providerIdOfUser, requiredDocumentsFor } from "./providers.repository.js";
 import { toMinutes } from "./providers.schema.js";
 import { roleLevel, roleNames } from "../rbac/roles.js";
+import {
+  changeRequestFor,
+  maskAccount,
+  stageBank,
+  stageDocument,
+  stageProfile,
+  validateProfileUpdate,
+} from "./provider-changes.service.js";
 import type {
   CoverageInput,
   WorkingHoursInput,
@@ -26,7 +34,6 @@ const invalid = (field: string, message: string) =>
   new AppError(422, "VALIDATION_ERROR", "Validation failed.", [{ field, message }]);
 const names = { select: { id: true, nameEn: true, nameTe: true } } as const;
 
-export const maskAccount = (last4: string) => "XXXXXX" + last4;
 const minuteText = (minute: number) =>
   String(Math.floor(minute / 60)).padStart(2, "0") + ":" + String(minute % 60).padStart(2, "0");
 
@@ -83,7 +90,7 @@ const providerSelect = {
 } satisfies Prisma.ProviderSelect;
 
 async function presentProvider(row: Prisma.ProviderGetPayload<{ select: typeof providerSelect }>) {
-  const [equipment, units, latest] = await Promise.all([
+  const [equipment, units, latest, changeRequest] = await Promise.all([
     database.equipment.count({ where: { providerId: row.id } }),
     database.equipmentUnit.count({ where: { equipment: { providerId: row.id } } }),
     row.status === "RETURNED"
@@ -93,6 +100,7 @@ async function presentProvider(row: Prisma.ProviderGetPayload<{ select: typeof p
           select: { remarks: true, fieldRemarks: true, createdAt: true },
         })
       : null,
+    row.status === "APPROVED" || row.status === "SUSPENDED" ? changeRequestFor(row.id) : null,
   ]);
   const { bankAccount, coverageAreas, workingHours, _count, ...rest } = row;
   return {
@@ -119,9 +127,12 @@ async function presentProvider(row: Prisma.ProviderGetPayload<{ select: typeof p
       end: minuteText(h.endMinute),
     })),
     latestReturn: latest,
+    changeRequest,
     counts: { equipment, units, operators: _count.operators },
     editable: {
-      profile: isEditable(row.status, "profile"),
+      profile:
+        isEditable(row.status, "profile") ||
+        (row.status === "APPROVED" && changeRequest?.status !== "SUBMITTED"),
       equipment: isEditable(row.status, "equipment"),
       coverage: isEditable(row.status, "coverage"),
       operators: isEditable(row.status, "operators"),
@@ -199,20 +210,12 @@ export async function updateProfile(
 ) {
   const id = await database.$transaction(async (tx) => {
     const provider = await lockOwnProvider(tx, user.id);
+    if (provider.status === "APPROVED") {
+      await stageProfile(tx, provider, input);
+      return provider.id;
+    }
     assertProviderEditable(provider, "profile");
-    const merged = {
-      type: input.type ?? provider.type,
-      registrationNo:
-        input.registrationNo === undefined ? provider.registrationNo : input.registrationNo,
-    };
-    if (merged.type !== "INDIVIDUAL" && !merged.registrationNo)
-      throw invalid("registrationNo", "A registration number is required for this provider type.");
-    if (input.districtId && input.mandalId && input.villageId)
-      await assertLocationHierarchy(tx, {
-        districtId: input.districtId,
-        mandalId: input.mandalId,
-        villageId: input.villageId,
-      });
+    await validateProfileUpdate(tx, provider, input);
     await tx.provider.update({ where: { id: provider.id }, data: input });
     await audit(tx, details, "PROVIDER_PROFILE_UPDATED", user.id, {
       entityType: "provider",
@@ -234,16 +237,36 @@ const fileSelect = {
   bucket: true,
 } as const;
 export async function listDocuments(user: UserSummary) {
-  return documentRows(await providerIdOfUser(user.id));
+  const providerId = await providerIdOfUser(user.id);
+  const change = await changeRequestFor(providerId);
+  const rows = await documentRows(providerId, change?.profile.type);
+  for (const doc of change?.documents ?? []) {
+    if (rows.some((row) => row.documentTypeCode === doc.documentTypeCode && !row.equipmentId))
+      continue;
+    rows.push({
+      documentTypeCode: doc.documentTypeCode,
+      nameEn: doc.nameEn,
+      nameTe: doc.nameTe,
+      scope: "PROVIDER",
+      equipmentId: null,
+      equipmentLabel: null,
+      required: false,
+      document: undefined,
+    });
+  }
+  return rows;
 }
 /** Required documents merged with whatever is uploaded; shared with the officer review screen. */
-export async function documentRows(providerId: string) {
+export async function documentRows(
+  providerId: string,
+  proposedType?: ProviderProfileInput["type"],
+) {
   const provider = await database.provider.findUniqueOrThrow({
     where: { id: providerId },
     select: { id: true, type: true },
   });
   const [required, uploaded, types, equipment] = await Promise.all([
-    requiredDocumentsFor(provider),
+    requiredDocumentsFor({ ...provider, type: proposedType ?? provider.type }),
     database.providerDocument.findMany({
       where: { providerId },
       select: {
@@ -312,7 +335,7 @@ export async function putDocument(
   input: DocumentUploadInput,
   details: RequestDetails,
 ) {
-  const documentId = await database.$transaction(async (tx) => {
+  const result = await database.$transaction(async (tx) => {
     const provider = await lockOwnProvider(tx, user.id);
     const type = await tx.documentType.findFirst({
       where: { code: input.documentTypeCode, isActive: true },
@@ -323,6 +346,21 @@ export async function putDocument(
     if (type.scope === "PROVIDER") {
       if (input.equipmentId)
         throw invalid("equipmentId", "This document is not tied to equipment.");
+      if (provider.status === "APPROVED") {
+        await stageDocument(tx, provider.id, user.id, type.code, input.fileId);
+        const file = await tx.storedFile.findUniqueOrThrow({
+          where: { id: input.fileId },
+          select: fileSelect,
+        });
+        return {
+          staged: true as const,
+          documentTypeCode: type.code,
+          equipmentId,
+          status: "PENDING" as const,
+          remarks: null,
+          file: presentFile(file),
+        };
+      }
       assertProviderEditable(provider, "profile");
     } else {
       if (!input.equipmentId) throw invalid("equipmentId", "Choose the equipment.");
@@ -388,10 +426,11 @@ export async function putDocument(
       entityId: provider.id,
       metadata: { documentTypeCode: type.code, equipmentId, replaced: Boolean(existing) },
     });
-    return id;
+    return { staged: false as const, id };
   });
+  if (result.staged) return result;
   const doc = await database.providerDocument.findUniqueOrThrow({
-    where: { id: documentId },
+    where: { id: result.id },
     select: {
       id: true,
       documentTypeCode: true,
@@ -415,6 +454,10 @@ export async function deleteDocument(
       select: { id: true, fileId: true, documentTypeCode: true, equipmentId: true },
     });
     if (!doc) throw notFound();
+    if (provider.status === "APPROVED" && !doc.equipmentId) {
+      await stageDocument(tx, provider.id, user.id, doc.documentTypeCode, null);
+      return;
+    }
     assertProviderEditable(provider, doc.equipmentId ? "equipmentDocuments" : "profile");
     await tx.providerDocument.delete({ where: { id: doc.id } });
     await detachAndDelete(tx, doc.fileId);
@@ -435,7 +478,7 @@ export async function putBankAccount(
 ) {
   const id = await database.$transaction(async (tx) => {
     const provider = await lockOwnProvider(tx, user.id);
-    assertProviderEditable(provider, "profile");
+    if (provider.status !== "APPROVED") assertProviderEditable(provider, "profile");
     let bankName: string | null = null;
     let branchName: string | null = null;
     // The IFSC directory is optional: with an empty table only the format is checked.
@@ -445,13 +488,20 @@ export async function putBankAccount(
       bankName = row.bank;
       branchName = row.branch;
     }
-    const data = {
+    const bank = {
       holderName: input.holderName,
       accountNoEnc: encryptField(input.accountNumber),
       accountNoLast4: input.accountNumber.slice(-4),
       ifsc: input.ifsc,
       bankName,
       branchName,
+    };
+    if (provider.status === "APPROVED") {
+      await stageBank(tx, provider.id, bank);
+      return { id: provider.id, staged: true };
+    }
+    const data = {
+      ...bank,
       status: "PENDING" as const,
       remarks: null,
       reviewedById: null,
@@ -468,9 +518,11 @@ export async function putBankAccount(
       entityId: provider.id,
       metadata: { ifsc: input.ifsc },
     });
-    return provider.id;
+    return { id: provider.id, staged: false };
   });
-  return (await loadPresented(id)).bankAccount;
+  return id.staged
+    ? ((await changeRequestFor(id.id))?.bankAccount ?? null)
+    : (await loadPresented(id.id)).bankAccount;
 }
 /** Only for the audited officer reveal endpoint (Phase 7). */
 export const revealAccountNumber = (encrypted: string) => decryptField(encrypted);

@@ -12,11 +12,13 @@ import { useAuth } from "@/stores/auth";
 import type { Checklist, Provider } from "@/types/provider";
 import type { HistoryItem } from "@/types/verification";
 import { ProviderDashboard } from "./ProviderDashboard";
+import { ProviderProfilePage } from "./ProviderPages";
 
 vi.mock("@/api/providers.api", () => ({ providersApi: { me: vi.fn(), checklist: vi.fn() } }));
 vi.mock("@/api/admin-providers.api", () => ({
   submissionApi: { submit: vi.fn(), history: vi.fn() },
 }));
+vi.mock("@/components/forms/GeoSelect", () => ({ GeoSelect: () => null }));
 beforeEach(async () => {
   await setLanguage("en");
   vi.mocked(providersApi.me).mockReset();
@@ -122,6 +124,46 @@ test("SUBMITTED and APPROVED applications offer no submit button", async () => {
     expect(screen.queryByRole("button", { name: /for verification/ })).toBeNull();
     unmount();
   }
+});
+
+test("a returned change request shows the approved profile and lets the provider revisit the proposal", async () => {
+  const place = { id: "x", lgdCode: "T1", nameEn: "Sample place", nameTe: "" };
+  vi.mocked(providersApi.me).mockResolvedValue({
+    ...provider("APPROVED"),
+    type: "INDIVIDUAL",
+    name: "Approved farm",
+    contactPerson: "Provider",
+    mobile: "9876543210",
+    addressLine: "Main street",
+    baseLatitude: "17.400000",
+    baseLongitude: "78.500000",
+    district: place,
+    mandal: place,
+    village: place,
+    changeRequest: {
+      id: "proposal",
+      status: "RETURNED",
+      revision: 1,
+      remarks: "Correct the proposed name",
+      submittedAt: "2030-01-01T00:00:00Z",
+      profile: { name: "Proposed farm" },
+      location: null,
+      bankAccount: null,
+      documents: [],
+    },
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <ProviderProfilePage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Correct the proposed name")).toBeVisible();
+  expect(screen.getByDisplayValue("Approved farm")).toBeDisabled();
+  await userEvent.setup().click(screen.getByRole("button", { name: "View proposed details" }));
+  expect(screen.getByDisplayValue("Proposed farm")).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Save proposed changes" })).toBeEnabled();
 });
 
 test("remarks dialog enforces the minimum length before confirming", async () => {

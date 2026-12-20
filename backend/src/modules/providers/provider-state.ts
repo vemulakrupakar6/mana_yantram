@@ -6,7 +6,7 @@ export type ProviderSection =
   "profile" | "equipment" | "equipmentDocuments" | "coverage" | "operators";
 
 const open: Record<ProviderSection, readonly ProviderStatus[]> = {
-  // Profile, provider-scope documents and bank details: read-only after approval (FR-PRV-14 not built).
+  // Direct edits to the live profile. Approved providers submit a change request.
   profile: ["DRAFT", "RETURNED"],
   equipment: ["DRAFT", "RETURNED", "APPROVED", "SUSPENDED"],
   equipmentDocuments: ["DRAFT", "RETURNED", "APPROVED", "SUSPENDED"],

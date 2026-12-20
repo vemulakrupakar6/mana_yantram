@@ -96,6 +96,13 @@ export async function uploadFile(
 async function resolveProviderId(file: StoredFile): Promise<string | null> {
   if (!file.entityId) return null;
   if (file.entityType === "provider") return file.entityId;
+  if (file.entityType === "provider-change") {
+    const request = await database.providerChangeRequest.findUnique({
+      where: { id: file.entityId, status: "SUBMITTED", provider: { status: "APPROVED" } },
+      select: { providerId: true },
+    });
+    return request?.providerId ?? null;
+  }
   if (file.entityType === "equipment")
     return (
       (

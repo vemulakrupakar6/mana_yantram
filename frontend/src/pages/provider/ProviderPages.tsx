@@ -7,6 +7,7 @@ import axios from "axios";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { providersApi } from "@/api/providers.api";
+import { openFile } from "@/api/files.api";
 import {
   ErrorState,
   FullPageLoader,
@@ -19,10 +20,16 @@ import { FileUploadField } from "@/components/forms/FileUploadField";
 import { ProviderProfileForm } from "@/components/provider/ProviderProfileForm";
 import { ProviderStatusBadge, RemarkNotice } from "@/components/provider/ProviderParts";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { applyServerErrors, errorKey } from "@/features/auth/errors";
 import { bankFormSchema, type BankFormValues } from "@/schemas/provider";
 import type { ApiError } from "@/types/auth";
-import type { ProviderDocumentRow, ReviewStatus } from "@/types/provider";
+import type {
+  Provider,
+  ProviderChangeRequest,
+  ProviderDocumentRow,
+  ReviewStatus,
+} from "@/types/provider";
 
 export const providerKey = ["provider-me"] as const;
 export function useProviderMe() {
@@ -38,30 +45,124 @@ export const profileMissing = (error: unknown) =>
 const reviewTone = (status: ReviewStatus) =>
   status === "ACCEPTED" ? "success" : status === "RETURNED" ? "warning" : "neutral";
 
+export function ProfileChangeNotice({ provider }: { provider: Provider }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const request = provider.changeRequest;
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: providerKey });
+    void queryClient.invalidateQueries({ queryKey: ["provider-documents"] });
+  };
+  const submit = useMutation({
+    mutationFn: providersApi.submitChanges,
+    onSuccess: (changeRequest) => {
+      queryClient.setQueryData(providerKey, {
+        ...provider,
+        changeRequest,
+        editable: { ...provider.editable, profile: false },
+      });
+      refresh();
+      toast.success(t("profileChangesSubmitted"));
+    },
+    onError: (error) => {
+      const message = axios.isAxiosError<ApiError>(error)
+        ? error.response?.data.message
+        : undefined;
+      toast.error(message ?? t(errorKey(error)));
+    },
+  });
+  const discard = useMutation({
+    mutationFn: providersApi.discardChanges,
+    onSuccess: refresh,
+    onError: (error) => toast.error(t(errorKey(error))),
+  });
+  if (provider.status !== "APPROVED") return null;
+  if (!request) return <p className="dash-notice">{t("approvedProfileChangesIntro")}</p>;
+  const submitted = request.status === "SUBMITTED";
+  const hasChanges =
+    Object.keys(request.profile).length > 0 || request.bankAccount || request.documents.length > 0;
+  const busy = submit.isPending || discard.isPending;
+  return (
+    <section className="panel dashboard-section" aria-label={t("profileChanges")}>
+      <h2>{t("profileChanges")}</h2>
+      <p>
+        {t(
+          submitted
+            ? "profileChangesPending"
+            : request.status === "RETURNED"
+              ? "profileChangesReturned"
+              : "profileChangesDraft",
+        )}
+      </p>
+      <RemarkNotice text={request.remarks} />
+      {!submitted && (
+        <div className="form-actions">
+          <Button onClick={() => submit.mutate()} disabled={busy || !hasChanges}>
+            {t("submitProfileChanges")}
+          </Button>
+          <ConfirmDialog
+            trigger={
+              <Button variant="outline" disabled={busy}>
+                {t("discardProfileChanges")}
+              </Button>
+            }
+            title={t("discardProfileChanges")}
+            description={t("discardProfileChangesBody")}
+            action={t("discardProfileChanges")}
+            onConfirm={() => discard.mutate()}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function ProviderProfilePage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const query = useProviderMe();
+  const [profileView, setProfileView] = useState<{ key: string; approved: boolean } | null>(null);
   if (query.isPending) return <FullPageLoader />;
   if (profileMissing(query.error)) return <Navigate to="/onboarding" replace />;
   if (query.isError) return <ErrorState title={t("error")} retry={() => void query.refetch()} />;
   const provider = query.data;
   const returned = provider.status === "RETURNED" ? provider.latestReturn : null;
+  const request = provider.changeRequest;
+  const hasProposedProfile = request && Object.keys(request.profile).length > 0;
+  const viewKey = request ? request.id + ":" + request.status + ":" + request.revision : "";
+  const showApproved = Boolean(
+    hasProposedProfile &&
+    (profileView?.key === viewKey ? profileView.approved : request.status === "RETURNED"),
+  );
   return (
     <div className="dashboard-content">
       <PageHeader title={t("providerProfile")} description={provider.providerNo}>
         <ProviderStatusBadge status={provider.status} />
       </PageHeader>
       {returned?.remarks && <RemarkNotice text={returned.remarks} />}
+      <ProfileChangeNotice provider={provider} />
       <section className="panel dashboard-section">
+        {hasProposedProfile && (
+          <div className="inline-actions">
+            <h2>{t(showApproved ? "approvedProfileDetails" : "proposedProfileDetails")}</h2>
+            <Button
+              variant="outline"
+              onClick={() => setProfileView({ key: viewKey, approved: !showApproved })}
+            >
+              {t(showApproved ? "viewProposedProfile" : "viewApprovedProfile")}
+            </Button>
+          </div>
+        )}
         <ProviderProfileForm
-          key={provider.id + provider.status}
+          key={provider.id + provider.status + showApproved + JSON.stringify(request?.profile)}
           provider={provider}
+          showApproved={showApproved}
           remarks={returned?.fieldRemarks}
           onSaved={async (saved) => {
             queryClient.setQueryData(providerKey, saved);
             void queryClient.invalidateQueries({ queryKey: ["provider-checklist"] });
-            toast.success(t("changesSaved"));
+            void queryClient.invalidateQueries({ queryKey: ["provider-documents"] });
+            toast.success(t(saved.status === "APPROVED" ? "profileChangesSaved" : "changesSaved"));
           }}
         />
       </section>
@@ -69,7 +170,15 @@ export function ProviderProfilePage() {
   );
 }
 
-function DocumentItem({ row, locked }: { row: ProviderDocumentRow; locked: boolean }) {
+function DocumentItem({
+  row,
+  locked,
+  proposed,
+}: {
+  row: ProviderDocumentRow;
+  locked: boolean;
+  proposed?: ProviderChangeRequest["documents"][number];
+}) {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const save = useMutation({
@@ -82,6 +191,7 @@ function DocumentItem({ row, locked }: { row: ProviderDocumentRow; locked: boole
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["provider-documents"] });
       void queryClient.invalidateQueries({ queryKey: ["provider-checklist"] });
+      void queryClient.invalidateQueries({ queryKey: providerKey });
       toast.success(t("documentSaved"));
     },
     onError: (error) => toast.error(t(errorKey(error))),
@@ -100,6 +210,20 @@ function DocumentItem({ row, locked }: { row: ProviderDocumentRow; locked: boole
         </StatusBadge>
       </div>
       {doc?.status === "RETURNED" && <RemarkNotice text={doc.remarks} />}
+      {proposed && (
+        <div className="inline-actions">
+          <span>{t(proposed.file ? "proposedDocument" : "proposedDocumentRemoval")}</span>
+          {proposed.file && (
+            <Button
+              variant="outline"
+              size="small"
+              onClick={() => void openFile(proposed.file!.url).catch(() => toast.error(t("error")))}
+            >
+              {proposed.file.originalName}
+            </Button>
+          )}
+        </div>
+      )}
       <FileUploadField
         id={id}
         label={t("file")}
@@ -130,6 +254,7 @@ export function ProviderDocumentsPage() {
       <PageHeader title={t("providerDocuments")} description={t("documentsIntro")}>
         <ProviderStatusBadge status={me.data.status} />
       </PageHeader>
+      <ProfileChangeNotice provider={me.data} />
       {!editable.profile && <p className="dash-notice">{t("documentsLocked")}</p>}
       <section className="panel dashboard-section">
         <ul className="document-list">
@@ -138,6 +263,13 @@ export function ProviderDocumentsPage() {
               key={row.documentTypeCode + (row.equipmentId ?? "")}
               row={row}
               locked={row.scope === "EQUIPMENT" ? !editable.equipment : !editable.profile}
+              proposed={
+                row.scope === "PROVIDER"
+                  ? me.data.changeRequest?.documents.find(
+                      (doc) => doc.documentTypeCode === row.documentTypeCode,
+                    )
+                  : undefined
+              }
             />
           ))}
         </ul>
@@ -167,6 +299,7 @@ export function ProviderBankPage() {
   if (me.isError) return <ErrorState title={t("error")} retry={() => void me.refetch()} />;
   const provider = me.data;
   const bank = provider.bankAccount;
+  const proposedBank = provider.changeRequest?.bankAccount;
   const locked = !provider.editable.profile;
   const submit = handleSubmit(async (values) => {
     try {
@@ -179,7 +312,7 @@ export function ProviderBankPage() {
         confirmAccountNumber: "",
         ifsc: values.ifsc,
       });
-      toast.success(t("changesSaved"));
+      toast.success(t(provider.status === "APPROVED" ? "profileChangesSaved" : "changesSaved"));
     } catch (error) {
       if (!applyServerErrors(error, setError)) setError("root", { message: errorKey(error) });
     }
@@ -189,6 +322,15 @@ export function ProviderBankPage() {
       <PageHeader title={t("bankAccount")} description={t("bankIntro")}>
         <ProviderStatusBadge status={provider.status} />
       </PageHeader>
+      <ProfileChangeNotice provider={provider} />
+      {proposedBank && (
+        <section className="panel dashboard-section">
+          <h2>{t("proposedBankAccount")}</h2>
+          <p>
+            {proposedBank.holderName} · {proposedBank.accountNumber} · {proposedBank.ifsc}
+          </p>
+        </section>
+      )}
       {bank && (
         <section className="panel dashboard-section">
           <dl className="account-facts">
@@ -283,7 +425,7 @@ export function ProviderBankPage() {
             <div className="form-actions">
               <Button type="submit" disabled={isSubmitting} aria-busy={isSubmitting}>
                 {isSubmitting && <LoadingSpinner />}
-                {t("save")}
+                {t(provider.status === "APPROVED" ? "saveProposedChanges" : "save")}
               </Button>
             </div>
           </form>

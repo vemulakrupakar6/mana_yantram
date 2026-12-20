@@ -12,7 +12,12 @@ import { VerificationTimeline } from "@/components/provider/VerificationTimeline
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { errorKey } from "@/features/auth/errors";
-import { profileMissing, providerKey, useProviderMe } from "@/pages/provider/ProviderPages";
+import {
+  ProfileChangeNotice,
+  profileMissing,
+  providerKey,
+  useProviderMe,
+} from "@/pages/provider/ProviderPages";
 
 export function ProviderDashboard() {
   const { t } = useTranslation();
@@ -74,6 +79,7 @@ export function ProviderDashboard() {
           </Button>
         )}
       </section>
+      {provider.changeRequest && <ProfileChangeNotice provider={provider} />}
       <section className="panel dashboard-section">
         <h2>{t("applicationChecklist")}</h2>
         {checklist.isPending ? (

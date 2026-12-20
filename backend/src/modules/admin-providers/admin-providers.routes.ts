@@ -9,10 +9,12 @@ import { validate } from "../../middleware/validate.js";
 import { permissions } from "../rbac/roles.js";
 import * as service from "./admin-providers.service.js";
 import {
+  changeRevisionSchema,
   listQuerySchema,
   reinstateSchema,
   reviewSchema,
   suspendSchema,
+  verifyChangesSchema,
   verifySchema,
 } from "./admin-providers.schema.js";
 
@@ -47,6 +49,40 @@ adminProvidersRoutes.get("/", view, async (req, res) => {
 adminProvidersRoutes.get("/:id", view, async (req, res) => {
   success(res, "Provider.", await service.getProvider(req.auth!, uuid(req, "id")));
 });
+adminProvidersRoutes.post(
+  "/:id/change-requests/:requestId/verify",
+  write,
+  verifyPermission,
+  validate(verifyChangesSchema),
+  async (req, res) => {
+    await service.verifyChanges(
+      req.auth!,
+      uuid(req, "id"),
+      uuid(req, "requestId"),
+      req.body,
+      details(req),
+    );
+    success(res, "Profile change decision saved.");
+  },
+);
+adminProvidersRoutes.get(
+  "/:id/change-requests/:requestId/bank-account/reveal",
+  verifyPermission,
+  async (req, res) => {
+    const { revision } = query(changeRevisionSchema, req);
+    success(
+      res,
+      "Proposed bank account.",
+      await service.revealChangeBank(
+        req.auth!,
+        uuid(req, "id"),
+        uuid(req, "requestId"),
+        revision,
+        details(req),
+      ),
+    );
+  },
+);
 adminProvidersRoutes.post(
   "/:id/documents/:docId/review",
   write,

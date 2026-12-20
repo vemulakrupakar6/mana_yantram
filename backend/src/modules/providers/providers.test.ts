@@ -159,7 +159,7 @@ describe("provider profile", () => {
     await as(token).post("/providers/me").send(profile()).expect(403);
     await as(token).get("/providers/me").expect(403);
   });
-  it("updates in DRAFT and RETURNED, is locked otherwise", async () => {
+  it("updates the live profile only in DRAFT and RETURNED", async () => {
     const { token, id } = await providerSession();
     const patched = await as(token)
       .patch("/providers/me")
@@ -173,7 +173,7 @@ describe("provider profile", () => {
       .expect(200);
     await as(token).patch("/providers/me").send({}).expect(422);
     await as(token).patch("/providers/me").send({ status: "APPROVED" }).expect(422);
-    for (const status of ["SUBMITTED", "APPROVED", "SUSPENDED", "REJECTED"] as const) {
+    for (const status of ["SUBMITTED", "SUSPENDED", "REJECTED"] as const) {
       await setStatus(id, status);
       const response = await as(token).patch("/providers/me").send({ name: "Blocked" }).expect(409);
       expect(response.body.code).toBe("INVALID_STATE");
@@ -322,15 +322,16 @@ describe("document upload", () => {
       fileId: await upload(a.token),
     }).expect(200);
   });
-  it("applies the edit lock: provider documents lock after approval, equipment RCs do not", async () => {
+  it("stages approved provider documents while equipment RCs use direct updates", async () => {
     const { token, id } = await providerSession();
     const tractor = await addEquipment(id, "TRACTOR");
     await setStatus(id, "APPROVED");
-    const blocked = await put(token, {
+    const staged = await put(token, {
       documentTypeCode: "ID_PROOF",
       fileId: await upload(token),
-    }).expect(409);
-    expect(blocked.body.code).toBe("INVALID_STATE");
+    }).expect(200);
+    expect(staged.body.data.staged).toBe(true);
+    expect(await database.providerDocument.count({ where: { providerId: id } })).toBe(0);
     await put(token, {
       documentTypeCode: "MACHINE_RC",
       equipmentId: tractor.id,
@@ -493,7 +494,7 @@ describe("bank account", () => {
   });
   it("is locked once submitted or approved", async () => {
     const { token, id } = await providerSession();
-    for (const status of ["SUBMITTED", "APPROVED"] as const) {
+    for (const status of ["SUBMITTED", "SUSPENDED"] as const) {
       await setStatus(id, status);
       expect(
         (await as(token).put("/providers/me/bank-account").send(body()).expect(409)).body.code,

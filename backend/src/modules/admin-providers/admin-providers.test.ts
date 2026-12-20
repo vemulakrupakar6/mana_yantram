@@ -65,6 +65,144 @@ const acceptAll = async (s: ProviderSession, officer: string) => {
     .expect(200);
 };
 
+describe("approved provider changes", () => {
+  it("preserves approved values on return and publishes the reviewed revision together", async () => {
+    const { s, o } = await submitted();
+    const admin = "/admin/providers/" + s.id;
+    const mine = "/providers/me";
+    await acceptAll(s, o.district.token);
+    await as(o.district.token)
+      .post(admin + "/verify")
+      .send({ action: "APPROVE" })
+      .expect(200);
+    const originalDocument = await database.providerDocument.findFirstOrThrow({
+      where: { providerId: s.id, documentTypeCode: "ID_PROOF" },
+    });
+    const draft = await as(s.token).patch(mine).send({ name: "Updated provider name" }).expect(200);
+    expect(draft.body.data).toMatchObject({
+      status: "APPROVED",
+      name: "Sri Rama Agro",
+      changeRequest: { status: "DRAFT", profile: { name: "Updated provider name" } },
+    });
+    const stagedBank = await as(s.token)
+      .put(mine + "/bank-account")
+      .send({
+        holderName: "New holder",
+        accountNumber: "123456784321",
+        confirmAccountNumber: "123456784321",
+        ifsc: "SBIN0001234",
+      })
+      .expect(200);
+    expect(stagedBank.body.data.accountNumber).toBe("XXXXXX4321");
+    const uploaded = await replaceDocument(s, "ID_PROOF");
+    expect(uploaded.status).toBe(200);
+    const stagedDoc = uploaded.body.data.file.id;
+    expect((await as(o.district.token).get(admin).expect(200)).body.data.changeRequest).toBeNull();
+    await as(o.district.token)
+      .get("/files/" + stagedDoc)
+      .expect(404);
+
+    const endpoint = mine + "/change-request/submit";
+    const first = (await as(s.token).post(endpoint).expect(200)).body.data;
+    const review = admin + "/change-requests/" + first.id;
+    const queue = await as(o.district.token)
+      .get("/admin/providers?status=PROFILE_CHANGES")
+      .expect(200);
+    expect(queue.body.data.items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: s.id })]),
+    );
+    await as(o.district.token)
+      .get("/files/" + stagedDoc)
+      .expect(200);
+    await as(o.far.token)
+      .post(review + "/verify")
+      .send({ action: "APPROVE", revision: first.revision })
+      .expect(404);
+    await as(o.helpdesk.token)
+      .post(review + "/verify")
+      .send({ action: "APPROVE", revision: first.revision })
+      .expect(403);
+    await as(s.token).patch(mine).send({ name: "Unreviewed write" }).expect(409);
+    await as(s.token)
+      .delete(mine + "/change-request")
+      .expect(409);
+    await as(o.district.token)
+      .post(review + "/verify")
+      .send({ action: "RETURN", revision: first.revision, remarks: "Correct the unit name" })
+      .expect(200);
+    const afterReturn = await as(s.token).get(mine).expect(200);
+    expect(afterReturn.body.data).toMatchObject({
+      status: "APPROVED",
+      name: "Sri Rama Agro",
+      bankAccount: { accountNumber: "XXXXXX9012" },
+      changeRequest: { status: "RETURNED", remarks: "Correct the unit name" },
+    });
+    await as(s.token)
+      .get("/files/" + originalDocument.fileId)
+      .expect(200);
+    expect(
+      (await database.providerDocument.findUniqueOrThrow({ where: { id: originalDocument.id } }))
+        .fileId,
+    ).toBe(originalDocument.fileId);
+    await as(s.token).patch(mine).send({ name: "Corrected provider name" }).expect(200);
+    const second = (await as(s.token).post(endpoint).expect(200)).body.data;
+    expect(second.revision).toBeGreaterThan(first.revision);
+    const revealed = await as(o.district.token)
+      .get(review + "/bank-account/reveal?revision=" + second.revision)
+      .expect(200);
+    expect(revealed.body.data).toEqual({ accountNumber: "123456784321" });
+    await as(o.district.token)
+      .post(review + "/verify")
+      .send({ action: "APPROVE", revision: first.revision })
+      .expect(409);
+    await as(o.district.token)
+      .post(review + "/verify")
+      .send({ action: "APPROVE", revision: second.revision })
+      .expect(200);
+
+    const approved = await as(s.token).get(mine).expect(200);
+    expect(approved.body.data).toMatchObject({
+      status: "APPROVED",
+      name: "Corrected provider name",
+      bankAccount: { accountNumber: "XXXXXX4321", status: "ACCEPTED" },
+      changeRequest: null,
+    });
+    expect(
+      await database.providerDocument.findUniqueOrThrow({ where: { id: originalDocument.id } }),
+    ).toMatchObject({ fileId: stagedDoc, status: "ACCEPTED" });
+    await as(s.token)
+      .get("/files/" + originalDocument.fileId)
+      .expect(404);
+    await as(s.token)
+      .get("/files/" + stagedDoc)
+      .expect(200);
+  });
+
+  it("requires the registration certificate for a provider type change and discards staged files", async () => {
+    const s = await providerSession();
+    await setStatus(s.id, "APPROVED");
+    await as(s.token)
+      .patch("/providers/me")
+      .send({ type: "CHC", registrationNo: "CHC-123" })
+      .expect(200);
+    const docs = (await as(s.token).get("/providers/me/documents").expect(200)).body.data;
+    expect(docs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ documentTypeCode: "REGISTRATION_CERTIFICATE", required: true }),
+      ]),
+    );
+    await as(s.token).post("/providers/me/change-request/submit").expect(422);
+    const changed = await replaceDocument(s, "REGISTRATION_CERTIFICATE");
+    expect(changed.status).toBe(200);
+    await as(s.token).delete("/providers/me/change-request").expect(200);
+    const provider = await as(s.token).get("/providers/me").expect(200);
+    expect(provider.body.data).toMatchObject({ type: "INDIVIDUAL", changeRequest: null });
+    await as(s.token)
+      .get("/files/" + changed.body.data.file.id)
+      .expect(404);
+  });
+});
+
 describe("submission", () => {
   it("lists the missing checklist items when the application is incomplete", async () => {
     const s = await providerSession();

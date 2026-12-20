@@ -30,8 +30,9 @@ import { providerTypes } from "@/types/provider";
 import type { AdminProviderDetail, AdminProviderRow, ReviewEquipment } from "@/types/verification";
 import { paiseToRupees } from "@/utils/money";
 
-const tabs: ProviderStatus[] = [
+const tabs: (ProviderStatus | "PROFILE_CHANGES")[] = [
   "SUBMITTED",
+  "PROFILE_CHANGES",
   "RETURNED",
   "APPROVED",
   "SUSPENDED",
@@ -48,8 +49,10 @@ export function AdminProvidersPage() {
   const scope = useAuth((s) => s.user!.jurisdiction);
   const [params, setParams] = useSearchParams();
   const status = (
-    tabs.includes(params.get("status") as ProviderStatus) ? params.get("status") : "SUBMITTED"
-  ) as ProviderStatus;
+    tabs.includes(params.get("status") as (typeof tabs)[number])
+      ? params.get("status")
+      : "SUBMITTED"
+  ) as (typeof tabs)[number];
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState({ search: "", type: "" });
   const [geo, setGeo] = useState(emptyGeo);
@@ -80,7 +83,16 @@ export function AdminProvidersPage() {
     { key: "place", header: "village", render: (p) => `${name(p.mandal)}, ${name(p.district)}` },
     { key: "submitted", header: "submittedOn", render: (p) => format(p.submittedAt) },
     { key: "pending", header: "pendingItems", render: (p) => p.pendingDocs },
-    { key: "status", header: "status", render: (p) => <ProviderStatusBadge status={p.status} /> },
+    {
+      key: "status",
+      header: "status",
+      render: (p) =>
+        p.pendingChanges ? (
+          <StatusBadge tone="warning">{t("profileChanges")}</StatusBadge>
+        ) : (
+          <ProviderStatusBadge status={p.status} />
+        ),
+    },
   ];
   return (
     <div className="dashboard-content">
@@ -98,7 +110,7 @@ export function AdminProvidersPage() {
               setParams({ status: value }, { replace: true });
             }}
           >
-            {t("provider" + value)}
+            {t(value === "PROFILE_CHANGES" ? "profileChanges" : "provider" + value)}
           </button>
         ))}
       </div>
@@ -192,6 +204,168 @@ const profileFields: {
 ];
 const reviewTone = (s: string) =>
   s === "ACCEPTED" ? "success" : s === "RETURNED" ? "warning" : "neutral";
+
+function ProfileChangeReview({
+  provider,
+  request,
+  canVerify,
+  refresh,
+}: {
+  provider: AdminProviderDetail;
+  request: NonNullable<AdminProviderDetail["changeRequest"]>;
+  canVerify: boolean;
+  refresh: () => void;
+}) {
+  const { t } = useTranslation();
+  const name = useLocalizedName();
+  const jurisdiction = useAuth((s) => s.user?.jurisdiction);
+  const proposed = {
+    ...provider,
+    ...request.profile,
+    ...request.location,
+    baseLatitude: request.profile.baseLatitude?.toFixed(6) ?? provider.baseLatitude,
+    baseLongitude: request.profile.baseLongitude?.toFixed(6) ?? provider.baseLongitude,
+  };
+  const canApprove =
+    canVerify &&
+    (jurisdiction?.level === "STATE" ||
+      (jurisdiction?.level === "DISTRICT" && jurisdiction.districtId === proposed.district.id) ||
+      (jurisdiction?.level === "MANDAL" && jurisdiction.mandalId === proposed.mandal.id));
+  const values = profileFields.flatMap((field) => {
+    const before = field.value(provider);
+    const after = field.value(proposed);
+    if (before === after) return [];
+    return [
+      {
+        label: field.label,
+        before: field.key === "type" ? t("type_" + before) : before,
+        after: field.key === "type" ? t("type_" + after) : after,
+      },
+    ];
+  });
+  if (request.location) {
+    const location = (p: AdminProviderDetail) =>
+      [p.village, p.mandal, p.district].map(name).join(", ");
+    values.push({ label: "location", before: location(provider), after: location(proposed) });
+  }
+  const decision = useMutation({
+    mutationFn: (input: { action: "APPROVE" | "RETURN"; remarks?: string }) =>
+      adminProvidersApi.verifyChanges(provider.id, request.id, {
+        ...input,
+        revision: request.revision,
+      }),
+    onSuccess: () => {
+      refresh();
+      toast.success(t("changesSaved"));
+    },
+    onError: (error) => toast.error(t(errorKey(error))),
+  });
+  const reveal = useMutation({
+    mutationFn: () => adminProvidersApi.revealChangeBank(provider.id, request.id, request.revision),
+    onError: (error) => toast.error(t(errorKey(error))),
+  });
+  return (
+    <section className="panel dashboard-section">
+      <h2>{t("profileChanges")}</h2>
+      {values.length > 0 && (
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>{t("tab_details")}</th>
+                <th>{t("approvedValue")}</th>
+                <th>{t("proposedValue")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {values.map((value) => (
+                <tr key={value.label}>
+                  <th scope="row">{t(value.label)}</th>
+                  <td>{value.before}</td>
+                  <td>{value.after}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {request.bankAccount && (
+        <div className="form-stack">
+          <h3>{t("proposedBankAccount")}</h3>
+          <p>
+            {request.bankAccount.holderName} ·{" "}
+            {reveal.data?.accountNumber ?? request.bankAccount.accountNumber} ·{" "}
+            {request.bankAccount.ifsc}
+          </p>
+          {canVerify && !reveal.data && (
+            <ConfirmDialog
+              trigger={
+                <Button variant="outline" disabled={reveal.isPending}>
+                  {t("revealAccount")}
+                </Button>
+              }
+              title={t("confirmReveal")}
+              description={t("confirmRevealBody")}
+              action={t("revealAccount")}
+              onConfirm={() => reveal.mutate()}
+            />
+          )}
+        </div>
+      )}
+      {request.documents.length > 0 && (
+        <ul className="document-list">
+          {request.documents.map((doc) => (
+            <li key={doc.documentTypeCode} className="inline-actions">
+              <strong>{name(doc)}</strong>
+              {doc.file ? (
+                <Button
+                  variant="outline"
+                  size="small"
+                  onClick={() => void openFile(doc.file!.url).catch(() => toast.error(t("error")))}
+                >
+                  {doc.file.originalName}
+                </Button>
+              ) : (
+                t("proposedDocumentRemoval")
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canVerify && (
+        <>
+          {!canApprove && <p className="dash-notice">{t("profileChangesOutsideJurisdiction")}</p>}
+          <div className="form-actions">
+            <ConfirmDialog
+              trigger={
+                <Button disabled={!canApprove || decision.isPending}>
+                  {t("approveProfileChanges")}
+                </Button>
+              }
+              title={t("approveProfileChanges")}
+              description={t("approveProfileChangesBody")}
+              action={t("approveProfileChanges")}
+              onConfirm={() => decision.mutate({ action: "APPROVE" })}
+            />
+            <RemarksDialog
+              trigger={
+                <Button variant="outline" disabled={decision.isPending}>
+                  {t("returnProfileChanges")}
+                </Button>
+              }
+              title={t("returnProfileChanges")}
+              description={t("returnProfileChangesBody")}
+              action={t("returnProfileChanges")}
+              label={t("remarks")}
+              maxLength={500}
+              onConfirm={(remarks) => decision.mutate({ action: "RETURN", remarks })}
+            />
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
 
 function DocumentReviewRow({
   providerId,
@@ -423,6 +597,15 @@ export function AdminProviderReviewPage() {
         </Button>
       </PageHeader>
 
+      {p.changeRequest && (
+        <ProfileChangeReview
+          key={p.changeRequest.id + ":" + p.changeRequest.revision}
+          provider={p}
+          request={p.changeRequest}
+          canVerify={canVerify}
+          refresh={refresh}
+        />
+      )}
       <section className="panel dashboard-section">
         <h2>{t("providerProfile")}</h2>
         <dl className="account-facts">

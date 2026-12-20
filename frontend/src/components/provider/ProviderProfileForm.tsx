@@ -36,22 +36,31 @@ const empty: ProviderFormValues = {
   registrationNo: "",
   gstin: "",
 };
-const fromProvider = (p: Provider): ProviderFormValues => ({
-  type: p.type,
-  name: p.name,
-  contactPerson: p.contactPerson,
-  mobile: p.mobile,
-  email: p.email ?? "",
-  addressLine: p.addressLine,
-  pincode: p.pincode ?? "",
-  districtId: p.district.id,
-  mandalId: p.mandal.id,
-  villageId: p.village.id,
-  baseLatitude: p.baseLatitude,
-  baseLongitude: p.baseLongitude,
-  registrationNo: p.registrationNo ?? "",
-  gstin: p.gstin ?? "",
-});
+const fromProvider = (p: Provider): ProviderFormValues => {
+  const values = {
+    ...p,
+    districtId: p.district.id,
+    mandalId: p.mandal.id,
+    villageId: p.village.id,
+    ...p.changeRequest?.profile,
+  };
+  return {
+    type: values.type,
+    name: values.name,
+    contactPerson: values.contactPerson,
+    mobile: values.mobile,
+    email: values.email ?? "",
+    addressLine: values.addressLine,
+    pincode: values.pincode ?? "",
+    districtId: values.districtId,
+    mandalId: values.mandalId,
+    villageId: values.villageId,
+    baseLatitude: String(values.baseLatitude),
+    baseLongitude: String(values.baseLongitude),
+    registrationNo: values.registrationNo ?? "",
+    gstin: values.gstin ?? "",
+  };
+};
 /** Edits send null for a cleared optional field so it can be removed; creation omits it. */
 export function toPayload(v: ProviderFormValues, editing: boolean): ProviderProfilePayload {
   const optional = (value: string, transform = (s: string) => s) =>
@@ -88,18 +97,22 @@ export function ProviderProfileForm({
   provider,
   remarks,
   onSaved,
+  showApproved = false,
 }: {
   provider?: Provider;
   remarks?: FieldRemarks | null;
   onSaved: (provider: Provider) => void | Promise<void>;
+  showApproved?: boolean;
 }) {
   const { t } = useTranslation();
   const editing = Boolean(provider);
-  const locked = provider ? !provider.editable.profile : false;
+  const locked = showApproved || (provider ? !provider.editable.profile : false);
   const [step, setStep] = useState<1 | 2>(editing ? 2 : 1);
   const form = useForm<ProviderFormValues>({
     resolver: zodResolver(providerFormSchema),
-    defaultValues: provider ? fromProvider(provider) : empty,
+    defaultValues: provider
+      ? fromProvider(showApproved ? { ...provider, changeRequest: null } : provider)
+      : empty,
   });
   const {
     register,
@@ -298,13 +311,18 @@ export function ProviderProfileForm({
           {t(errors.root.message)}
         </p>
       )}
-      {locked ? (
-        <p className="muted">{t("profileLocked")}</p>
-      ) : (
+      {locked && !showApproved && <p className="muted">{t("profileLocked")}</p>}
+      {!locked && (
         <div className="form-actions">
           <Button type="submit" disabled={isSubmitting} aria-busy={isSubmitting}>
             {isSubmitting && <LoadingSpinner />}
-            {t(editing ? "save" : "continue")}
+            {t(
+              provider?.status === "APPROVED"
+                ? "saveProposedChanges"
+                : editing
+                  ? "save"
+                  : "continue",
+            )}
           </Button>
         </div>
       )}

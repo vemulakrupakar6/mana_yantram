@@ -7,6 +7,7 @@ import { authorize } from "../../middleware/authorize.js";
 import { protectCookieOperation } from "../../middleware/csrf.js";
 import { validate } from "../../middleware/validate.js";
 import * as service from "./providers.service.js";
+import { discardChanges, submitChanges } from "./provider-changes.service.js";
 import {
   bankAccountSchema,
   coverageSchema,
@@ -54,6 +55,13 @@ providersRoutes.patch(
     );
   },
 );
+providersRoutes.post("/me/change-request/submit", protectCookieOperation, async (req, res) => {
+  success(res, "Profile changes submitted.", await submitChanges(req.auth!, details(req)));
+});
+providersRoutes.delete("/me/change-request", protectCookieOperation, async (req, res) => {
+  await discardChanges(req.auth!, details(req));
+  success(res, "Profile changes discarded.");
+});
 providersRoutes.get("/me/documents", async (req, res) => {
   success(res, "Documents.", await service.listDocuments(req.auth!));
 });

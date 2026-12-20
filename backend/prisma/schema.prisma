@@ -342,14 +342,15 @@ model CategoryOperation {
 }
 
 model DocumentType {
-  code              String                 @id @db.VarChar(40)
-  nameEn            String                 @map("name_en") @db.VarChar(100)
-  nameTe            String                 @map("name_te") @db.VarChar(100)
+  code              String                   @id @db.VarChar(40)
+  nameEn            String                   @map("name_en") @db.VarChar(100)
+  nameTe            String                   @map("name_te") @db.VarChar(100)
   scope             DocumentScope
-  isActive          Boolean                @default(true) @map("is_active")
-  sortOrder         Int                    @default(0) @map("sort_order")
+  isActive          Boolean                  @default(true) @map("is_active")
+  sortOrder         Int                      @default(0) @map("sort_order")
   categories        CategoryDocumentType[]
   providerDocuments ProviderDocument[]
+  changeDocuments   ProviderChangeDocument[]
 
   @@map("document_types")
 }
@@ -396,21 +397,22 @@ model AppSetting {
 }
 
 model StoredFile {
-  id               String            @id @default(uuid()) @db.Uuid
+  id               String                  @id @default(uuid()) @db.Uuid
   bucket           FileBucket
-  relPath          String            @unique @map("rel_path") @db.VarChar(255)
-  originalName     String            @map("original_name") @db.VarChar(255)
-  mimeType         String            @map("mime_type") @db.VarChar(100)
-  sizeBytes        Int               @map("size_bytes")
-  sha256           String            @db.Char(64)
-  ownerUserId      String            @map("owner_user_id") @db.Uuid
-  entityType       String?           @map("entity_type") @db.VarChar(40)
-  entityId         String?           @map("entity_id") @db.Uuid
-  attachedAt       DateTime?         @map("attached_at") @db.Timestamptz(3)
-  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  deletedAt        DateTime?         @map("deleted_at") @db.Timestamptz(3)
-  owner            User              @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  relPath          String                  @unique @map("rel_path") @db.VarChar(255)
+  originalName     String                  @map("original_name") @db.VarChar(255)
+  mimeType         String                  @map("mime_type") @db.VarChar(100)
+  sizeBytes        Int                     @map("size_bytes")
+  sha256           String                  @db.Char(64)
+  ownerUserId      String                  @map("owner_user_id") @db.Uuid
+  entityType       String?                 @map("entity_type") @db.VarChar(40)
+  entityId         String?                 @map("entity_id") @db.Uuid
+  attachedAt       DateTime?               @map("attached_at") @db.Timestamptz(3)
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  deletedAt        DateTime?               @map("deleted_at") @db.Timestamptz(3)
+  owner            User                    @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
   providerDocument ProviderDocument?
+  changeDocument   ProviderChangeDocument?
   equipmentPhoto   EquipmentPhoto?
   operatorLicence  Operator?
 
@@ -589,6 +591,7 @@ model Provider {
   village          Village                               @relation(fields: [villageId], references: [id], onDelete: Restrict)
   documents        ProviderDocument[]
   bankAccount      ProviderBankAccount?
+  changeRequest    ProviderChangeRequest?
   coverageAreas    ProviderCoverageArea[]
   workingHours     ProviderWorkingHours[]
   verifications    ProviderVerification[]
@@ -600,6 +603,40 @@ model Provider {
   @@index([status, districtId])
   @@index([districtId, mandalId])
   @@map("providers")
+}
+
+enum ProviderChangeStatus {
+  DRAFT
+  SUBMITTED
+  RETURNED
+}
+
+model ProviderChangeRequest {
+  id          String                   @id @default(uuid()) @db.Uuid
+  providerId  String                   @unique @map("provider_id") @db.Uuid
+  status      ProviderChangeStatus     @default(DRAFT)
+  revision    Int                      @default(0)
+  profile     Json?
+  bankAccount Json?                    @map("bank_account")
+  remarks     String?                  @db.VarChar(500)
+  submittedAt DateTime?                @map("submitted_at") @db.Timestamptz(3)
+  provider    Provider                 @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  documents   ProviderChangeDocument[]
+
+  @@index([status, submittedAt])
+  @@map("provider_change_requests")
+}
+
+model ProviderChangeDocument {
+  requestId        String                @map("request_id") @db.Uuid
+  documentTypeCode String                @map("document_type_code") @db.VarChar(40)
+  fileId           String?               @unique @map("file_id") @db.Uuid
+  request          ProviderChangeRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  documentType     DocumentType          @relation(fields: [documentTypeCode], references: [code], onDelete: Restrict)
+  file             StoredFile?           @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@id([requestId, documentTypeCode])
+  @@map("provider_change_documents")
 }
 
 model ProviderDocument {

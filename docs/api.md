@@ -72,12 +72,16 @@ Use base URL `http://localhost:5000/api/v1` in local development. Swagger UI is 
 
 | Section                                                  | DRAFT / RETURNED | APPROVED / SUSPENDED | SUBMITTED | REJECTED / BLACKLISTED |
 | -------------------------------------------------------- | ---------------- | -------------------- | --------- | ---------------------- |
-| Profile, provider documents, bank account                | yes              | read-only            | locked    | locked                 |
+| Profile, provider documents, bank account                | yes              | change request when approved | locked    | locked                 |
 | Equipment, units, photos, rate card, equipment documents | yes              | yes                  | locked    | locked                 |
 | Coverage and working hours                               | yes              | yes                  | locked    | locked                 |
 | Operators and availability blocks                        | yes              | yes                  | yes       | locked                 |
 
 Approval needs every required document and the bank account accepted. Returning needs a remark, a field remark, or a returned item. Rejecting needs remarks. Only `provider.view` holders in the provider's jurisdiction can see an application; `provider.verify` allows review, approve, return, reject and the bank reveal; `provider.suspend` allows suspend, blacklist and reinstate.
+
+For approved providers, profile, provider document, and bank writes stage one shared draft. `GET /providers/me` returns the approved values and the proposal in `changeRequest`. Submit the draft with `POST /providers/me/change-request/submit`. Discard a draft or returned proposal with `DELETE /providers/me/change-request`.
+
+Officers can find submitted changes with `GET /admin/providers?status=PROFILE_CHANGES`. Use `POST /admin/providers/{id}/change-requests/{requestId}/verify` with the submitted `revision` and an `APPROVE` or `RETURN` action. Return requires `remarks` and allows corrections and resubmission. Approval publishes the proposal atomically. Any location change must be within the approving officer's jurisdiction. The proposed bank number can be revealed with `GET /admin/providers/{id}/change-requests/{requestId}/bank-account/reveal?revision=...`, which requires `provider.verify` and records an audit entry.
 
 ## Booking lifecycle
 

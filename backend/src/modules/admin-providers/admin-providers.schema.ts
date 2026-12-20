@@ -36,9 +36,29 @@ export const suspendSchema = z.strictObject({ remarks: z.string().trim().min(3).
 export const reinstateSchema = z.strictObject({
   remarks: z.string().trim().min(3).max(1000).optional(),
 });
+export const changeRevisionSchema = z.strictObject({
+  revision: z.coerce.number().int().positive(),
+});
+export const verifyChangesSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("APPROVE"), revision: z.number().int().positive() }),
+  z.strictObject({
+    action: z.literal("RETURN"),
+    revision: z.number().int().positive(),
+    remarks: remark,
+  }),
+]);
 export const listQuerySchema = z.object({
   status: z
-    .enum(["DRAFT", "SUBMITTED", "RETURNED", "APPROVED", "REJECTED", "SUSPENDED", "BLACKLISTED"])
+    .enum([
+      "DRAFT",
+      "SUBMITTED",
+      "RETURNED",
+      "APPROVED",
+      "REJECTED",
+      "SUSPENDED",
+      "BLACKLISTED",
+      "PROFILE_CHANGES",
+    ])
     .optional(),
   districtId: uuid.optional(),
   mandalId: uuid.optional(),
@@ -50,5 +70,6 @@ export const listQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 export type VerifyInput = z.infer<typeof verifySchema>;
+export type VerifyChangesInput = z.infer<typeof verifyChangesSchema>;
 export type ReviewInput = z.infer<typeof reviewSchema>;
 export type ListQuery = z.infer<typeof listQuerySchema>;

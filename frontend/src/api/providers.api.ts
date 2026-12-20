@@ -4,6 +4,7 @@ import type {
   BankPayload,
   Checklist,
   Provider,
+  ProviderChangeRequest,
   ProviderDocumentRow,
   ProviderProfilePayload,
 } from "@/types/provider";
@@ -18,6 +19,9 @@ export const providersApi = {
     data(await api.post<ApiResponse<Provider>>("/providers/me", payload)),
   update: async (payload: Partial<ProviderProfilePayload>) =>
     data(await api.patch<ApiResponse<Provider>>("/providers/me", payload)),
+  submitChanges: async () =>
+    data(await api.post<ApiResponse<ProviderChangeRequest>>("/providers/me/change-request/submit")),
+  discardChanges: async () => api.delete("/providers/me/change-request"),
   documents: async (signal?: AbortSignal) =>
     data(await api.get<ApiResponse<ProviderDocumentRow[]>>("/providers/me/documents", { signal })),
   putDocument: async (payload: {

@@ -5,11 +5,23 @@ import { decryptField } from "../../utils/field-crypto.js";
 import { audit } from "../auth/auth.repository.js";
 import type { RequestDetails, UserSummary } from "../auth/auth.types.js";
 import { present as presentFile } from "../files/files.service.js";
-import { jurisdictionWhere } from "../rbac/jurisdiction.js";
+import { isInJurisdiction, jurisdictionWhere } from "../rbac/jurisdiction.js";
 import { documentKey } from "../providers/documents.policy.js";
-import { documentRows, historyFor, maskAccount } from "../providers/providers.service.js";
+import { documentRows, historyFor } from "../providers/providers.service.js";
 import { lockProvider, requiredDocumentsFor } from "../providers/providers.repository.js";
-import type { ListQuery, ReviewInput, VerifyInput } from "./admin-providers.schema.js";
+import {
+  changeRequestFor,
+  decideChanges,
+  maskAccount,
+  readBank,
+  submittedRequest,
+} from "../providers/provider-changes.service.js";
+import type {
+  ListQuery,
+  ReviewInput,
+  VerifyChangesInput,
+  VerifyInput,
+} from "./admin-providers.schema.js";
 
 const notFound = () => new AppError(404, "NOT_FOUND", "Resource not found.");
 const names = { select: { id: true, nameEn: true, nameTe: true } } as const;
@@ -23,13 +35,14 @@ async function lockScoped(tx: Tx, user: UserSummary, id: string) {
   if (!(await tx.provider.findFirst({ where: scoped(user, id), select: { id: true } })))
     throw notFound();
   const provider = await lockProvider(tx, id);
-  if (!provider) throw notFound();
+  if (!provider || !isInJurisdiction(user, provider)) throw notFound();
   return provider;
 }
 
 /* ---------------------------------- queue ---------------------------------- */
 
 export async function listProviders(user: UserSummary, query: ListQuery) {
+  const changes = query.status === "PROFILE_CHANGES";
   const submitted =
     query.submittedFrom || query.submittedTo
       ? {
@@ -42,11 +55,15 @@ export async function listProviders(user: UserSummary, query: ListQuery) {
   const where: Prisma.ProviderWhereInput = {
     AND: [
       jurisdictionWhere(user),
-      query.status ? { status: query.status } : {},
+      query.status === "PROFILE_CHANGES"
+        ? { status: "APPROVED", changeRequest: { is: { status: "SUBMITTED" } } }
+        : query.status
+          ? { status: query.status }
+          : {},
       query.districtId ? { districtId: query.districtId } : {},
       query.mandalId ? { mandalId: query.mandalId } : {},
       query.type ? { type: query.type } : {},
-      submitted,
+      changes ? { changeRequest: { is: submitted } } : submitted,
       query.search
         ? {
             OR: [
@@ -59,8 +76,9 @@ export async function listProviders(user: UserSummary, query: ListQuery) {
     ],
   };
   // The review queue is worked oldest first; every other view shows the most recent first.
-  const orderBy: Prisma.ProviderOrderByWithRelationInput[] =
-    query.status === "SUBMITTED"
+  const orderBy: Prisma.ProviderOrderByWithRelationInput[] = changes
+    ? [{ changeRequest: { submittedAt: "asc" } }, { id: "asc" }]
+    : query.status === "SUBMITTED"
       ? [{ submittedAt: "asc" }, { id: "asc" }]
       : [{ submittedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }, { id: "asc" }];
   const [total, rows] = await Promise.all([
@@ -82,13 +100,16 @@ export async function listProviders(user: UserSummary, query: ListQuery) {
         mandal: names,
         documents: { where: { status: "PENDING" }, select: { id: true } },
         bankAccount: { select: { status: true } },
+        changeRequest: { select: { status: true, submittedAt: true } },
       },
     }),
   ]);
   return {
-    items: rows.map(({ documents, bankAccount, ...row }) => ({
+    items: rows.map(({ documents, bankAccount, changeRequest, ...row }) => ({
       ...row,
+      submittedAt: changes ? (changeRequest?.submittedAt ?? null) : row.submittedAt,
       pendingDocs: documents.length + (bankAccount?.status === "PENDING" ? 1 : 0),
+      pendingChanges: row.status === "APPROVED" && changeRequest?.status === "SUBMITTED",
     })),
     page: query.page,
     pageSize: query.pageSize,
@@ -247,7 +268,41 @@ export async function getProvider(user: UserSummary, id: string) {
     })),
     documents: await documentRows(id),
     history: await historyFor(id),
+    changeRequest: row.status === "APPROVED" ? await changeRequestFor(id, true) : null,
   };
+}
+
+export async function verifyChanges(
+  user: UserSummary,
+  providerId: string,
+  requestId: string,
+  input: VerifyChangesInput,
+  details: RequestDetails,
+) {
+  await database.$transaction(async (tx) => {
+    const provider = await lockScoped(tx, user, providerId);
+    await decideChanges(tx, provider, user, requestId, input, details);
+  });
+}
+
+export async function revealChangeBank(
+  user: UserSummary,
+  providerId: string,
+  requestId: string,
+  revision: number,
+  details: RequestDetails,
+) {
+  return database.$transaction(async (tx) => {
+    const provider = await lockScoped(tx, user, providerId);
+    const bank = readBank(await submittedRequest(tx, provider, requestId, revision));
+    if (!bank) throw notFound();
+    await audit(tx, details, "PROVIDER_CHANGE_BANK_REVEALED", user.id, {
+      entityType: "provider",
+      entityId: providerId,
+      metadata: { changeRequestId: requestId, revision },
+    });
+    return { accountNumber: decryptField(bank.accountNoEnc) };
+  });
 }
 
 /* ------------------------------ item reviews ------------------------------- */

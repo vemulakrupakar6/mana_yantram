@@ -24,6 +24,18 @@ export const adminProvidersApi = {
     ),
   get: async (id: string, signal?: AbortSignal) =>
     data(await api.get<ApiResponse<AdminProviderDetail>>(`${base}/${id}`, { signal })),
+  verifyChanges: async (
+    id: string,
+    requestId: string,
+    input: { action: "APPROVE" | "RETURN"; revision: number; remarks?: string },
+  ) => api.post(`${base}/${id}/change-requests/${requestId}/verify`, input),
+  revealChangeBank: async (id: string, requestId: string, revision: number) =>
+    data(
+      await api.get<ApiResponse<{ accountNumber: string }>>(
+        `${base}/${id}/change-requests/${requestId}/bank-account/reveal`,
+        { params: { revision } },
+      ),
+    ),
   reviewDocument: async (
     id: string,
     docId: string,
