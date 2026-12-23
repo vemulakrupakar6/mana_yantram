@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "Mana Yantram · Milestones 1 to 4",
+    "name": "Mana Yantram \u00b7 Milestones 1 to 4",
     "description": "Use the local environment and Postman's cookie jar. Register or log in first: the bearer token is stored in `accessToken`. Requests are grouped by area and chain through environment variables (`fileId`, `providerId`, `equipmentId`, ...) that earlier requests fill in, so run each folder top to bottom. Department folders (Accounts and users, Verification) need a department login whose role has the noted permission. Every write sends X-CSRF-Protection: 1. Milestone 4 writes also send a fresh Idempotency-Key ({{$guid}}); its folders compute booking dates in IST before each request and chain through `bookingId`, `paymentOrderId`, `rescheduleId` and `cancellationRuleId`.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
@@ -5509,8 +5509,59 @@
     },
     {
       "name": "Completion and settlement",
-      "description": "On the booked day. Start and submit as the provider (or the assigned operator, under /operator/jobs); confirm, dispute and cash confirmation as the farmer.",
+      "description": "On the booked day. The farmer gets a start code and later a completion code and reads them out; start and submit (with before and after photos) as the provider or the assigned operator (under /operator/jobs); confirm, dispute and cash confirmation as the farmer.",
       "item": [
+        {
+          "name": "Get the start code (farmer)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Protection",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/bookings/{{bookingId}}/job-otp",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Farmer login. Issues the code the operator needs to start the job (booking SCHEDULED, on the booked day or later). The code appears only in this response; asking again replaces it. Tell it to the operator.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"START\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Keep the code for the operator\", () => pm.collectionVariables.set(\"startCode\", pm.response.json().data.code));"
+                ]
+              }
+            }
+          ]
+        },
         {
           "name": "Start job (provider)",
           "request": {
@@ -5545,7 +5596,59 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n  \"otp\": \"{{startCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Provider login, working the job themselves or with an operator. Needs the 6-digit code from \"Get the start code (farmer)\"."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response follows the success envelope\", () => pm.expect(pm.response.json().success).to.equal(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get the completion code (farmer)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Protection",
+                "value": "1",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/bookings/{{bookingId}}/job-otp",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Farmer login. Issues the code the operator needs to close the job (booking IN_PROGRESS).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"COMPLETE\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5560,7 +5663,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"Response follows the success envelope\", () => pm.expect(pm.response.json().success).to.equal(true));"
+                  "pm.test(\"Keep the code for the operator\", () => pm.collectionVariables.set(\"completionCode\", pm.response.json().data.code));"
                 ]
               }
             }
@@ -5600,13 +5703,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"actualAreaAcres\": 2.5,\n  \"remarks\": \"Two passes on the north side\"\n}",
+              "raw": "{\n  \"actualAreaAcres\": 2.5,\n  \"remarks\": \"Two passes on the north side\",\n  \"beforePhotoIds\": [\"{{beforePhotoId}}\"],\n  \"afterPhotoIds\": [\"{{afterPhotoId}}\"],\n  \"completionOtp\": \"{{completionCode}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Provider login. Needs 1 to 5 before and after photos (upload each with purpose JOB_PHOTO, geo-tagged) and the code from \"Get the completion code (farmer)\"."
           },
           "event": [
             {
@@ -5653,10 +5757,10 @@
                 }
               ]
             },
-            "description": "Operator login; alternative to the provider.",
+            "description": "Operator login. Needs the 6-digit code the farmer got from \"Get the start code (farmer)\". The code is single use, expires after 15 minutes and locks after 5 wrong tries.",
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n  \"otp\": \"{{startCode}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5709,10 +5813,10 @@
                 }
               ]
             },
-            "description": "Operator login.",
+            "description": "Operator login. Needs 1 to 5 before and 1 to 5 after photos (upload each with purpose JOB_PHOTO, geo-tagged) and the completion code from \"Get the completion code (farmer)\".",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"actualAreaAcres\": 2.5\n}",
+              "raw": "{\n  \"actualAreaAcres\": 2.5,\n  \"beforePhotoIds\": [\"{{beforePhotoId}}\"],\n  \"afterPhotoIds\": [\"{{afterPhotoId}}\"],\n  \"completionOtp\": \"{{completionCode}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6683,7 +6787,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"lgdCode\": \"501\",\n  \"nameEn\": \"Example District\",\n  \"nameTe\": \"ఉదాహరణ జిల్లా\"\n}",
+              "raw": "{\n  \"lgdCode\": \"501\",\n  \"nameEn\": \"Example District\",\n  \"nameTe\": \"\u0c09\u0c26\u0c3e\u0c39\u0c30\u0c23 \u0c1c\u0c3f\u0c32\u0c4d\u0c32\u0c3e\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6814,7 +6918,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"lgdCode\": \"5001\",\n  \"nameEn\": \"Example Mandal\",\n  \"nameTe\": \"ఉదాహరణ మండలం\"\n}",
+              "raw": "{\n  \"lgdCode\": \"5001\",\n  \"nameEn\": \"Example Mandal\",\n  \"nameTe\": \"\u0c09\u0c26\u0c3e\u0c39\u0c30\u0c23 \u0c2e\u0c02\u0c21\u0c32\u0c02\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6945,7 +7049,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"lgdCode\": \"500101\",\n  \"nameEn\": \"Example Village\",\n  \"nameTe\": \"ఉదాహరణ గ్రామం\"\n}",
+              "raw": "{\n  \"lgdCode\": \"500101\",\n  \"nameEn\": \"Example Village\",\n  \"nameTe\": \"\u0c09\u0c26\u0c3e\u0c39\u0c30\u0c23 \u0c17\u0c4d\u0c30\u0c3e\u0c2e\u0c02\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7046,7 +7150,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "district_lgd,district_en,district_te,mandal_lgd,mandal_en,mandal_te,village_lgd,village_en,village_te\n501,Example District,ఉదాహరణ జిల్లా,5001,Example Mandal,ఉదాహరణ మండలం,500102,Second Village,రెండవ గ్రామం\n",
+              "raw": "district_lgd,district_en,district_te,mandal_lgd,mandal_en,mandal_te,village_lgd,village_en,village_te\n501,Example District,\u0c09\u0c26\u0c3e\u0c39\u0c30\u0c23 \u0c1c\u0c3f\u0c32\u0c4d\u0c32\u0c3e,5001,Example Mandal,\u0c09\u0c26\u0c3e\u0c39\u0c30\u0c23 \u0c2e\u0c02\u0c21\u0c32\u0c02,500102,Second Village,\u0c30\u0c46\u0c02\u0c21\u0c35 \u0c17\u0c4d\u0c30\u0c3e\u0c2e\u0c02\n",
               "options": {
                 "raw": {
                   "language": "text"
@@ -7126,7 +7230,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"code\": \"EXAMPLE_CROP\",\n  \"nameEn\": \"Example crop\",\n  \"nameTe\": \"ఉదాహరణ పంట\"\n}",
+              "raw": "{\n  \"code\": \"EXAMPLE_CROP\",\n  \"nameEn\": \"Example crop\",\n  \"nameTe\": \"\u0c09\u0c26\u0c3e\u0c39\u0c30\u0c23 \u0c2a\u0c02\u0c1f\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7257,7 +7361,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"code\": \"EXAMPLE_OP\",\n  \"nameEn\": \"Example operation\",\n  \"nameTe\": \"ఉదాహరణ పని\",\n  \"defaultPricingBasis\": \"ACRE\"\n}",
+              "raw": "{\n  \"code\": \"EXAMPLE_OP\",\n  \"nameEn\": \"Example operation\",\n  \"nameTe\": \"\u0c09\u0c26\u0c3e\u0c39\u0c30\u0c23 \u0c2a\u0c28\u0c3f\",\n  \"defaultPricingBasis\": \"ACRE\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7388,7 +7492,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"code\": \"EXAMPLE_DOC\",\n  \"nameEn\": \"Example document\",\n  \"nameTe\": \"ఉదాహరణ పత్రం\",\n  \"scope\": \"PROVIDER\"\n}",
+              "raw": "{\n  \"code\": \"EXAMPLE_DOC\",\n  \"nameEn\": \"Example document\",\n  \"nameTe\": \"\u0c09\u0c26\u0c3e\u0c39\u0c30\u0c23 \u0c2a\u0c24\u0c4d\u0c30\u0c02\",\n  \"scope\": \"PROVIDER\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7518,7 +7622,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"code\": \"EXAMPLE_REASON\",\n  \"nameEn\": \"Example reason\",\n  \"nameTe\": \"ఉదాహరణ కారణం\"\n}",
+              "raw": "{\n  \"code\": \"EXAMPLE_REASON\",\n  \"nameEn\": \"Example reason\",\n  \"nameTe\": \"\u0c09\u0c26\u0c3e\u0c39\u0c30\u0c23 \u0c15\u0c3e\u0c30\u0c23\u0c02\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7648,7 +7752,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"code\": \"EXAMPLE_CATEGORY\",\n  \"nameEn\": \"Example category\",\n  \"nameTe\": \"ఉదాహరణ వర్గం\",\n  \"requiresPilotLicence\": false,\n  \"operationIds\": [\n    \"{{masterOperationId}}\"\n  ],\n  \"documentTypeCodes\": [\n    \"ID_PROOF\"\n  ]\n}",
+              "raw": "{\n  \"code\": \"EXAMPLE_CATEGORY\",\n  \"nameEn\": \"Example category\",\n  \"nameTe\": \"\u0c09\u0c26\u0c3e\u0c39\u0c30\u0c23 \u0c35\u0c30\u0c4d\u0c17\u0c02\",\n  \"requiresPilotLicence\": false,\n  \"operationIds\": [\n    \"{{masterOperationId}}\"\n  ],\n  \"documentTypeCodes\": [\n    \"ID_PROOF\"\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"

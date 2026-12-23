@@ -307,15 +307,44 @@ export const milestone4Schemas = {
     },
     booking: object({ id: uuid, status: string, paymentStatus: string, paidOnlinePaise: integer }),
   }),
+  StartJob: loose(
+    { otp: { ...string, pattern: "^\\d{6}$", description: "The start code the farmer read out" } },
+    ["otp"],
+  ),
   SubmitWork: loose(
     {
       actualAreaAcres: { ...hundredths(0.01, 1000), description: "For ACRE bookings" },
       actualHours: { ...hundredths(0.25, 240), description: "For HOUR bookings" },
       actualDays: { ...int(1, 30), description: "For DAY bookings" },
       remarks: { ...string, maxLength: 1000 },
+      beforePhotoIds: {
+        type: "array",
+        minItems: 1,
+        maxItems: 5,
+        items: uuid,
+        description: "JOB_PHOTO files showing the plot before the work (upload with POST /files)",
+      },
+      afterPhotoIds: {
+        type: "array",
+        minItems: 1,
+        maxItems: 5,
+        items: uuid,
+        description: "JOB_PHOTO files showing the plot after the work; geo-tagged photos only",
+      },
+      completionOtp: {
+        ...string,
+        pattern: "^\\d{6}$",
+        description: "The completion code the farmer read out",
+      },
     },
-    [],
+    ["beforePhotoIds", "afterPhotoIds", "completionOtp"],
   ),
+  JobOtpRequest: loose({ purpose: enumOf("START", "COMPLETE") }, ["purpose"]),
+  JobOtp: object({
+    purpose: enumOf("START", "COMPLETE"),
+    code: { ...string, description: "Six digits. Shown only in this response; it is not stored" },
+    expiresAt: dateTime,
+  }),
   Dispute: loose({ reason: { ...string, minLength: 10, maxLength: 1000 } }, ["reason"]),
   CashReceived: loose(
     { amountPaise: { ...int(1, 100_000_000), description: "Must equal the balance due" } },
@@ -748,9 +777,14 @@ const table: [Method, string, Row][] = [
       {
         tag: "Completion",
         summary: "Start the job (SCHEDULED → IN_PROGRESS), from the booked day",
-        description: `Send an Idempotency-Key header. Returns the ${view} view.`,
+        description: `Send an Idempotency-Key header and the start code the farmer issued (POST /bookings/{id}/job-otp). Returns the ${view} view.`,
+        body: "StartJob",
         data: view === "Booking" ? { $ref: "#/components/schemas/Booking" } : anyObject,
-        errors: { 409: "INVALID_STATE, TOO_EARLY_TO_START or CONFLICT_RETRY", 429: "RATE_LIMITED" },
+        errors: {
+          409: "INVALID_STATE, TOO_EARLY_TO_START or CONFLICT_RETRY",
+          422: "OTP_INVALID (wrong code) or OTP_NOT_ACTIVE (expired, used or too many tries)",
+          429: "RATE_LIMITED",
+        },
       },
     ],
     [
@@ -759,14 +793,33 @@ const table: [Method, string, Row][] = [
       {
         tag: "Completion",
         summary: "Record the work done and bill it (IN_PROGRESS → WORK_SUBMITTED)",
-        description:
-          "Send an Idempotency-Key header. Give the actual in the booking's pricing unit, at most actualAreaMaxOverPct above what was booked.",
+        description: `Send an Idempotency-Key header. Give the actual in the booking's pricing unit, at most actualAreaMaxOverPct above what was booked, with 1 to 5 before and 1 to 5 after photos (JOB_PHOTO files uploaded by the caller; geo-tagged only) and the completion code the farmer issued. Returns the ${view} view.`,
         body: "SubmitWork",
         data: view === "Booking" ? { $ref: "#/components/schemas/Booking" } : anyObject,
-        errors: { 409: "INVALID_STATE or CONFLICT_RETRY", 429: "RATE_LIMITED" },
+        errors: {
+          409: "INVALID_STATE or CONFLICT_RETRY",
+          422: "OTP_INVALID, OTP_NOT_ACTIVE or FILE_NOT_AVAILABLE",
+          429: "RATE_LIMITED",
+        },
       },
     ],
   ]),
+  [
+    "post",
+    "/bookings/{id}/job-otp",
+    {
+      tag: "Completion",
+      summary: "Get the code to read out to the crew (start or completion)",
+      description:
+        "Once a crew (an operator or the provider) is assigned: a START code when it is SCHEDULED (from the booked day), a COMPLETE code when it is IN_PROGRESS. The code is in this response only (never stored or replayed, so no Idempotency-Key); it works once for 15 minutes and 5 tries, and asking again replaces it.",
+      body: "JobOtpRequest",
+      data: { $ref: "#/components/schemas/JobOtp" },
+      errors: {
+        409: "INVALID_STATE (no code is needed now) or TOO_EARLY_TO_START",
+        429: "RATE_LIMITED",
+      },
+    },
+  ],
   [
     "post",
     "/bookings/{id}/confirm-completion",

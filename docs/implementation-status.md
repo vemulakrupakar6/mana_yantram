@@ -175,17 +175,18 @@ One scenario-3 run timed out once in about eight runs and could not be reproduce
 
 ### Deferred or open items
 
-| Item                                                      | Status                                                                                                            |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Penny-drop bank verification                              | Deferred until a payment gateway is chosen. Officers check the account against the bank-proof document.           |
-| Encryption of uploaded files at rest and malware scanning | Deferred; required before production.                                                                             |
-| Map picker and plot polygons                              | Deferred. The API accepts a GeoJSON boundary; the UI has latitude and longitude with a "use my location" button.  |
-| Real LGD geography                                        | The department supplies it; load it with `db:import-geo`. Only sample data is seeded.                             |
-| Master-data admin screens                                 | Done: **Master data** menu (settings.manage) for geography, categories, operations, documents, crops and reasons. |
-| Self-service password recovery                            | Not possible without OTP or email. An administrator, provider or field agent resets it.                           |
-| Re-verification after approval                            | Excluded by the client. After approval the profile, provider documents and bank details are read-only.            |
-| Search, bookings, payments                                | Done in Milestone 4 (below).                                                                                      |
-| Telugu wording                                            | Best effort; every string is listed in `docs/telugu-review.md` for the department to confirm.                     |
+| Item                                                      | Status                                                                                                                                                                                                                                              |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Penny-drop bank verification                              | Deferred until a payment gateway is chosen. Officers check the account against the bank-proof document.                                                                                                                                             |
+| Encryption of uploaded files at rest and malware scanning | Deferred; required before production.                                                                                                                                                                                                               |
+| Map picker and plot polygons                              | Deferred. The API accepts a GeoJSON boundary; the UI has latitude and longitude with a "use my location" button.                                                                                                                                    |
+| Real LGD geography                                        | The department supplies it; load it with `db:import-geo`. Only sample data is seeded.                                                                                                                                                               |
+| Master-data admin screens                                 | Done: **Master data** menu (settings.manage) for geography, categories, operations, documents, crops and reasons.                                                                                                                                   |
+| Job start and close codes                                 | Done: the farmer reads a 6-digit in-app code to whoever works the job (operator or provider) to start and to close it; closing also needs before and after photos (geo-tagged by request only). SMS delivery is a placeholder in `otp-delivery.ts`. |
+| Self-service password recovery                            | Not possible without OTP or email. An administrator, provider or field agent resets it.                                                                                                                                                             |
+| Re-verification after approval                            | Excluded by the client. After approval the profile, provider documents and bank details are read-only.                                                                                                                                              |
+| Search, bookings, payments                                | Done in Milestone 4 (below).                                                                                                                                                                                                                        |
+| Telugu wording                                            | Best effort; every string is listed in `docs/telugu-review.md` for the department to confirm.                                                                                                                                                       |
 
 ## Milestone 4 (phases P0 to P6 complete)
 

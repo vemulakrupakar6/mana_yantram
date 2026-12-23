@@ -61,6 +61,8 @@ const labels: Record<string, string> = {
   PARENT_INACTIVE: "errParentInactive",
   PROTECTED_MASTER: "errProtectedMaster",
   OPERATION_IN_USE: "errOperationInUse",
+  OTP_INVALID: "errOtpInvalid",
+  OTP_NOT_ACTIVE: "errOtpNotActive",
 };
 export function errorKey(error: unknown) {
   return axios.isAxiosError<ApiError>(error)

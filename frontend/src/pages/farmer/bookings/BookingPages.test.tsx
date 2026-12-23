@@ -37,6 +37,7 @@ vi.mock("@/api/bookings.api", async (importOriginal) => {
       dispute: vi.fn(),
       confirmCash: vi.fn(),
       disputeCash: vi.fn(),
+      issueJobOtp: vi.fn(),
     },
     providerBookingsApi: {
       list: vi.fn(),
@@ -191,6 +192,8 @@ const base = {
     limits: { basis: "ACRE" as const, booked: 2.5, max: 3 },
     actual: null,
     remarks: null,
+    proof: { photosMin: 1, photosMax: 5 },
+    photos: { before: [], after: [] },
     finalPrice: null,
     finalAmountPaise: null,
     balancePaise: null,
@@ -203,6 +206,7 @@ const base = {
 const farmerBooking = (over: Partial<FarmerBooking> = {}): FarmerBooking => ({
   ...base,
   allowedActions: ["cancel"],
+  jobOtp: null,
   plot: { id: "p1", surveyNo: "12/A" },
   provider: { id: "pr1", name: "Sri Rama Agro", type: "FPO", mobile: null },
   ...over,
@@ -756,5 +760,114 @@ describe("completion and settlement", () => {
       ),
     );
     expect(await screen.findByText(/on hold while our team reviews it/)).toBeVisible();
+  });
+});
+
+describe("codes for the job", () => {
+  test("the farmer shows a code, sees when it ends, and can replace it", async () => {
+    vi.mocked(farmerBookingsApi.get).mockResolvedValue(
+      farmerBooking({
+        status: "SCHEDULED",
+        allowedActions: [],
+        jobOtp: { purpose: "START", canIssue: true, activeUntil: null },
+      }),
+    );
+    vi.mocked(farmerBookingsApi.issueJobOtp)
+      .mockResolvedValueOnce({
+        purpose: "START",
+        code: "482913",
+        expiresAt: "2026-12-10T01:15:00.000Z",
+      })
+      .mockResolvedValueOnce({
+        purpose: "START",
+        code: "730016",
+        expiresAt: "2026-12-10T01:30:00.000Z",
+      });
+    const user = userEvent.setup();
+    renderAt("/farmer/bookings/b1", "/farmer/bookings/:bookingId", <FarmerBookingDetailPage />);
+    expect(await screen.findByText("Start code for the person doing the work")).toBeInTheDocument();
+    expect(screen.queryByText("482913")).not.toBeInTheDocument(); // never shown until asked for
+    await user.click(screen.getByRole("button", { name: "Show the code" }));
+    expect(await screen.findByText("482913")).toBeInTheDocument();
+    expect(farmerBookingsApi.issueJobOtp).toHaveBeenCalledWith("b1", "START");
+    expect(screen.getByText(/Valid until/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Get a new code" }));
+    expect(await screen.findByText("730016")).toBeInTheDocument();
+    expect(screen.queryByText("482913")).not.toBeInTheDocument();
+  });
+
+  test("a code issued earlier is not shown again after a reload", async () => {
+    vi.mocked(farmerBookingsApi.get).mockResolvedValue(
+      farmerBooking({
+        status: "IN_PROGRESS",
+        allowedActions: [],
+        jobOtp: { purpose: "COMPLETE", canIssue: true, activeUntil: "2026-12-10T05:15:00.000Z" },
+      }),
+    );
+    renderAt("/farmer/bookings/b1", "/farmer/bookings/:bookingId", <FarmerBookingDetailPage />);
+    expect(
+      await screen.findByText("Completion code for the person doing the work"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/A code was already issued/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Get a new code" })).toBeInTheDocument();
+  });
+
+  test("the provider working the job starts it with the farmer's code", async () => {
+    vi.mocked(providerBookingsApi.get).mockResolvedValue(
+      providerBooking({ status: "SCHEDULED", allowedActions: ["start"] }),
+    );
+    vi.mocked(providerBookingsApi.start).mockResolvedValue(
+      providerBooking({ status: "IN_PROGRESS", allowedActions: ["submitWork"] }),
+    );
+    const user = userEvent.setup();
+    renderAt(
+      "/provider/bookings/b1",
+      "/provider/bookings/:bookingId",
+      <ProviderBookingDetailPage />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Start job" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const start = within(dialog).getByRole("button", { name: "Start job" });
+    expect(start).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("Code from the farmer"), "123456");
+    await user.click(start);
+    await waitFor(() =>
+      expect(providerBookingsApi.start).toHaveBeenCalledWith("b1", "123456", expect.any(String)),
+    );
+    expect(await screen.findByRole("button", { name: "Submit work done" })).toBeVisible();
+  });
+
+  test("the provider closes the job only with photos and the completion code", async () => {
+    vi.mocked(providerBookingsApi.get).mockResolvedValue(
+      providerBooking({ status: "IN_PROGRESS", allowedActions: ["submitWork"] }),
+    );
+    const user = userEvent.setup();
+    renderAt(
+      "/provider/bookings/b1",
+      "/provider/bookings/:bookingId",
+      <ProviderBookingDetailPage />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Submit work done" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Photos before the work")).toBeInTheDocument();
+    expect(within(dialog).getByText("Photos after the work")).toBeInTheDocument();
+    expect(within(dialog).getAllByText(/Upload geo-tagged photos only/)).toHaveLength(2);
+    await user.type(within(dialog).getByLabelText("Code from the farmer"), "123456");
+    // Still no photos: the work cannot be submitted.
+    expect(within(dialog).getByRole("button", { name: "Submit work done" })).toBeDisabled();
+    expect(providerBookingsApi.submitWork).not.toHaveBeenCalled();
+  });
+
+  test("before the booked day the farmer is told codes come later", async () => {
+    vi.mocked(farmerBookingsApi.get).mockResolvedValue(
+      farmerBooking({
+        status: "SCHEDULED",
+        allowedActions: [],
+        jobOtp: { purpose: "START", canIssue: false, activeUntil: null },
+      }),
+    );
+    renderAt("/farmer/bookings/b1", "/farmer/bookings/:bookingId", <FarmerBookingDetailPage />);
+    expect(await screen.findByText(/available from the booked day/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show the code" })).not.toBeInTheDocument();
   });
 });

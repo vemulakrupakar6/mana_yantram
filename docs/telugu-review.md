@@ -80,3 +80,8 @@ Master-data administration screens (Master data menu) additions:
 
 - `frontend/src/locales/te.json`: tab names (`mastersTab*`), geography pages (`geo*`, `lgdCode`, `lgdCodeHint`, `breadcrumb`), the common master fields and messages (`master*`, `nameEnglish`, `nameTelugu`), the CSV import panel (`import*`), the category, operation, document, crop and reason pages (`categor*`, `operation*`, `document*`, `docScope*`, `crop*`, `reason*`, `requiresPilotLicence`) and five errors (`errLgdCodeTaken`, `errCodeTaken`, `errParentInactive`, `errProtectedMaster`, `errOperationInUse`).
 - Please check in particular: `masterDeactivateBody` (what deactivating does), `importHelp` and `importDone` (what an import changes), and `errProtectedMaster`. These screens are for administrators only.
+
+Job codes and photos additions (operators and providers):
+
+- `frontend/src/locales/te.json`: the start-code dialog (`bkStartCode*`, `bkJobCode`, `bkJobCodeInvalid`), the close-job code and photo fields (`bkCompleteCodeHint`, `bkPhotosBeforeLabel`, `bkPhotosAfterLabel`, `bkGeoTagOnly`), the farmer's code panel (`bkOtpTitle_*`, `bkOtpText_*`, `bkOtpCodeLabel`, `bkOtpValidUntil`, `bkOtpIssued`, `bkOtpNotYet`, `bkOtpShow`, `bkOtpNew`), the job photo headings (`bkJobPhotos`, `bkPhotosBefore`, `bkPhotosAfter`) and two errors (`errOtpInvalid`, `errOtpNotActive`).
+- Please check in particular: `bkGeoTagOnly` (tells the operator to upload geo-tagged photos only) and `errOtpNotActive` (tells the operator to ask the farmer for a new code).

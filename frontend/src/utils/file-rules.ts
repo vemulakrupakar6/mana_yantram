@@ -11,6 +11,11 @@ export const fileRules: Record<FilePurpose, { maxMb: number; types: string[]; ac
     types: ["image/jpeg", "image/png", "image/webp"],
     accept: ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp",
   },
+  JOB_PHOTO: {
+    maxMb: 8,
+    types: ["image/jpeg", "image/png", "image/webp"],
+    accept: ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp",
+  },
 };
 /** Client-side pre-check only; the server re-checks size and the real file type. */
 export function precheckFile(

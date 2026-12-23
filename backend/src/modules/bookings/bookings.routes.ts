@@ -5,7 +5,7 @@ import { success } from "../../common/responses/success.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { authorize } from "../../middleware/authorize.js";
 import { protectCookieOperation } from "../../middleware/csrf.js";
-import { idempotent } from "../../middleware/idempotency.js";
+import { idempotent, idempotentSensitive } from "../../middleware/idempotency.js";
 import { rateLimitUser } from "../../middleware/rate-limit.js";
 import { validate } from "../../middleware/validate.js";
 import {
@@ -21,7 +21,15 @@ import { assignBooking, assignOptions } from "../scheduling/assignments.service.
 import { requestReschedule, respondReschedule } from "../scheduling/reschedule.service.js";
 import { assignSchema, rescheduleSchema, respondSchema } from "../scheduling/scheduling.schema.js";
 import * as completion from "../completion/completion.service.js";
-import { cashSchema, disputeSchema, submitWorkSchema } from "../completion/completion.schema.js";
+import {
+  cashSchema,
+  disputeSchema,
+  splitProof,
+  startJobSchema,
+  submitWorkSchema,
+} from "../completion/completion.schema.js";
+import { issueJobOtpSchema } from "../job-otp/job-otp.schema.js";
+import { issueJobOtp } from "../job-otp/job-otp.service.js";
 
 export const details = (req: Request) => ({ requestId: String(req.id), ipAddress: req.ip });
 /** A UUID route parameter; anything else is a 404 like a missing row. */
@@ -190,6 +198,24 @@ for (const [router, role] of [
 /* ------------------------------ completion (P5) ------------------------------ */
 
 const write = [protectCookieOperation, writes] as const;
+/**
+ * The farmer asks for the code to read out to the operator. The code is in this response only, so it
+ * is not made idempotent (a stored response would keep it); asking again simply replaces the code.
+ */
+farmerBookingRoutes.post(
+  "/:id/job-otp",
+  protectCookieOperation,
+  rateLimitUser("job-otp", 20),
+  validate(issueJobOtpSchema),
+  async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    success(
+      res,
+      "Code issued.",
+      await issueJobOtp(req.auth!, id(req), req.body.purpose, details(req)),
+    );
+  },
+);
 farmerBookingRoutes.post("/:id/confirm-completion", ...write, idempotent, async (req, res) => {
   await completion.confirmCompletion(req.auth!, id(req), details(req));
   success(res, "Work confirmed.", await service.farmerView(req.auth!, id(req)));
@@ -218,17 +244,25 @@ farmerBookingRoutes.post(
     success(res, "Dispute raised.", await service.farmerView(req.auth!, id(req)));
   },
 );
-providerBookingRoutes.post("/:id/start", ...write, idempotent, async (req, res) => {
-  await completion.startJob(req.auth!, id(req), "PROVIDER", details(req));
-  success(res, "Job started.", await service.providerView(req.auth!, id(req)));
-});
+// Both writes carry the farmer's job code, so the request fingerprint is a keyed HMAC.
+providerBookingRoutes.post(
+  "/:id/start",
+  ...write,
+  validate(startJobSchema),
+  idempotentSensitive,
+  async (req, res) => {
+    await completion.startJob(req.auth!, id(req), "PROVIDER", details(req), req.body.otp);
+    success(res, "Job started.", await service.providerView(req.auth!, id(req)));
+  },
+);
 providerBookingRoutes.post(
   "/:id/submit-work",
   ...write,
   validate(submitWorkSchema),
-  idempotent,
+  idempotentSensitive,
   async (req, res) => {
-    await completion.submitWork(req.auth!, id(req), "PROVIDER", req.body, details(req));
+    const { work, proof } = splitProof(req.body);
+    await completion.submitWork(req.auth!, id(req), "PROVIDER", work, details(req), proof);
     success(res, "Work submitted.", await service.providerView(req.auth!, id(req)));
   },
 );

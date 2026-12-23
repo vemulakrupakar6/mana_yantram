@@ -7,6 +7,7 @@ import type {
   Completion,
   SubmitWorkInput,
 } from "./bookings.api";
+import type { FileRef } from "./files.api";
 import type { PricingBasis, Slot } from "./search.api";
 
 interface Named {
@@ -110,7 +111,10 @@ export interface OperatorJob {
   completion: Pick<
     Completion,
     "startedAt" | "workSubmittedAt" | "startableFrom" | "limits" | "actual" | "remarks"
-  >;
+  > & {
+    proof: { photosMin: number; photosMax: number };
+    photos: { before: FileRef[]; after: FileRef[] };
+  };
   allowedActions: BookingAction[];
 }
 export type JobBucket = "upcoming" | "past";
@@ -132,8 +136,10 @@ export const schedulingApi = {
     ),
   operatorJob: async (id: string, signal?: AbortSignal) =>
     data(await api.get<ApiResponse<OperatorJob>>(`/operator/jobs/${id}`, { signal })),
-  startJob: async (id: string, key: string) =>
-    data(await api.post<ApiResponse<OperatorJob>>(`/operator/jobs/${id}/start`, {}, keyed(key))),
+  startJob: async (id: string, otp: string, key: string) =>
+    data(
+      await api.post<ApiResponse<OperatorJob>>(`/operator/jobs/${id}/start`, { otp }, keyed(key)),
+    ),
   submitWork: async (id: string, payload: SubmitWorkInput, key: string) =>
     data(
       await api.post<ApiResponse<OperatorJob>>(

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Banknote, CheckCircle2, ClipboardCheck, Flag, Play } from "lucide-react";
+import { Banknote, CheckCircle2, ClipboardCheck, Flag, KeyRound, Play } from "lucide-react";
 import {
   farmerBookingsApi,
   newIdempotencyKey,
@@ -9,12 +9,15 @@ import {
   type Booking,
   type Completion,
   type FarmerBooking,
+  type JobOtp,
   type ProviderBooking,
   type SubmitWorkInput,
 } from "@/api/bookings.api";
+import type { FileRef } from "@/api/files.api";
 import { useIstDateTime } from "@/components/bookings/BookingParts";
 import { FormDialog } from "@/components/bookings/FormDialog";
 import { FormField } from "@/components/forms/fields";
+import { MultiPhotoField, Thumbnail } from "@/components/forms/MultiPhotoField";
 import { PriceBreakdown } from "@/components/search/PriceBreakdown";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -54,32 +57,97 @@ function MutationError({ error }: { error: unknown }) {
 
 /* ----------------------------------- crew ----------------------------------- */
 
-/** "Start job" for the provider or the assigned operator (offered from the booked day). */
+const sixDigits = /^\d{6}$/;
+/** The six-digit code field the farmer's code is typed into. */
+function CodeField({
+  id,
+  label,
+  hint,
+  value,
+  onChange,
+  invalid,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  value: string;
+  onChange: (value: string) => void;
+  invalid: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <FormField
+      id={id}
+      label={label}
+      hint={hint}
+      error={invalid ? t("bkJobCodeInvalid") : undefined}
+    >
+      <Input
+        id={id}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={6}
+        value={value}
+        onChange={(event) => onChange(event.target.value.replace(/\D/g, ""))}
+        required
+      />
+    </FormField>
+  );
+}
+
+/**
+ * "Start job" for the provider or the assigned operator (offered from the booked day): the farmer
+ * reads out the start code shown in their own app. The server checks it (and counts wrong tries);
+ * the key is renewed after an error like any write.
+ */
 export function StartJobButton<T>({
   run,
   onDone,
 }: {
-  run: (key: string) => Promise<T>;
+  run: (otp: string, key: string) => Promise<T>;
   onDone: (result: T) => void;
 }) {
   const { t } = useTranslation();
-  const start = useKeyed<T>((_, key) => run(key), onDone);
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const start = useKeyed<T, string>(run, (result) => {
+    setOpen(false);
+    setCode("");
+    onDone(result);
+  });
   return (
-    <>
-      <ConfirmDialog
-        trigger={
-          <Button disabled={start.isPending} aria-busy={start.isPending}>
-            <Play aria-hidden="true" size={17} />
-            {t("bkStartJob")}
-          </Button>
+    <FormDialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) {
+          start.reset();
+          setCode("");
         }
-        title={t("bkStartTitle")}
-        description={t("bkStartText")}
-        action={t("bkStartJob")}
-        onConfirm={() => start.mutate()}
+      }}
+      trigger={
+        <Button>
+          <Play aria-hidden="true" size={17} />
+          {t("bkStartJob")}
+        </Button>
+      }
+      title={t("bkStartCodeTitle")}
+      description={t("bkStartCodeText")}
+      submitLabel={t("bkStartJob")}
+      busy={start.isPending}
+      canSubmit={sixDigits.test(code)}
+      error={start.error ? t(errorKey(start.error)) : undefined}
+      onSubmit={() => start.mutate(code)}
+    >
+      <CodeField
+        id="start-code"
+        label={t("bkJobCode")}
+        hint={t("bkStartCodeHint")}
+        value={code}
+        onChange={setCode}
+        invalid={code !== "" && !sixDigits.test(code)}
       />
-      <MutationError error={start.error} />
-    </>
+    </FormDialog>
   );
 }
 
@@ -88,23 +156,31 @@ const field = { ACRE: "actualAreaAcres", HOUR: "actualHours", DAY: "actualDays" 
 
 /**
  * The crew records the work actually done, in the booking's pricing unit, up to the limit the
- * server gives. The final bill is computed by the server from the booking's price snapshot.
+ * server gives, with before/after photos and the farmer's completion code. The final bill is
+ * computed by the server from the booking's price snapshot.
  */
 export function SubmitWorkDialog<T>({
   limits,
   run,
   onDone,
+  proof,
 }: {
   limits: Completion["limits"];
   run: (input: SubmitWorkInput, key: string) => Promise<T>;
   onDone: (result: T) => void;
+  /** How many before and after photos are needed and allowed. */
+  proof: Completion["proof"];
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState(String(limits.booked));
   const [remarks, setRemarks] = useState("");
+  const [before, setBefore] = useState<FileRef[]>([]);
+  const [after, setAfter] = useState<FileRef[]>([]);
+  const [code, setCode] = useState("");
   const submit = useKeyed<T, SubmitWorkInput>(run, (result) => {
     setOpen(false);
+    setCode("");
     onDone(result);
   });
   const amount = Number(value);
@@ -116,12 +192,17 @@ export function SubmitWorkDialog<T>({
     amount <= limits.max &&
     (limits.basis !== "DAY" || Number.isInteger(amount)) &&
     Math.abs(amount * 100 - Math.round(amount * 100)) < 1e-6;
+  const proofReady =
+    before.length >= proof.photosMin && after.length >= proof.photosMin && sixDigits.test(code);
   return (
     <FormDialog
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) submit.reset();
+        if (!next) {
+          submit.reset();
+          setCode("");
+        }
       }}
       trigger={
         <Button>
@@ -133,12 +214,15 @@ export function SubmitWorkDialog<T>({
       description={t("bkSubmitWorkText")}
       submitLabel={t("bkSubmitWork")}
       busy={submit.isPending}
-      canSubmit={valid}
+      canSubmit={valid && proofReady}
       error={submit.error ? t(errorKey(submit.error)) : undefined}
       onSubmit={() =>
         submit.mutate({
           [field[limits.basis]]: amount,
           ...(remarks.trim() ? { remarks: remarks.trim() } : {}),
+          beforePhotoIds: before.map((f) => f.id),
+          afterPhotoIds: after.map((f) => f.id),
+          completionOtp: code,
         })
       }
     >
@@ -172,6 +256,32 @@ export function SubmitWorkDialog<T>({
           onChange={(event) => setRemarks(event.target.value)}
         />
       </FormField>
+      <MultiPhotoField
+        id="photos-before"
+        label={t("bkPhotosBeforeLabel")}
+        value={before}
+        onChange={setBefore}
+        max={proof.photosMax}
+        purpose="JOB_PHOTO"
+        tag={t("bkGeoTagOnly")}
+      />
+      <MultiPhotoField
+        id="photos-after"
+        label={t("bkPhotosAfterLabel")}
+        value={after}
+        onChange={setAfter}
+        max={proof.photosMax}
+        purpose="JOB_PHOTO"
+        tag={t("bkGeoTagOnly")}
+      />
+      <CodeField
+        id="complete-code"
+        label={t("bkJobCode")}
+        hint={t("bkCompleteCodeHint")}
+        value={code}
+        onChange={setCode}
+        invalid={code !== "" && !sixDigits.test(code)}
+      />
     </FormDialog>
   );
 }
@@ -329,6 +439,83 @@ export function FarmerCompletionActions({
       )}
       <MutationError error={error} />
     </>
+  );
+}
+
+/**
+ * The farmer's side of the codes: while an operator works the job, ask for the start code (before
+ * the work) and the completion code (after it) and read it out to the operator. The code is kept in
+ * this component only, and shown for as long as the page stays open.
+ */
+export function JobCodePanel({ booking }: { booking: FarmerBooking }) {
+  const { t } = useTranslation();
+  const at = useIstDateTime();
+  const [shown, setShown] = useState<JobOtp | null>(null);
+  const info = booking.jobOtp;
+  const issue = useMutation({
+    mutationFn: () => farmerBookingsApi.issueJobOtp(booking.id, info!.purpose),
+    onSuccess: (result) => {
+      setShown(result);
+      issue.reset();
+    },
+  });
+  if (!info) return null;
+  const current = shown?.purpose === info.purpose ? shown : null;
+  return (
+    <section className="panel dashboard-section job-code" aria-labelledby="bk-job-code">
+      <h2 id="bk-job-code">
+        <KeyRound aria-hidden="true" size={18} /> {t("bkOtpTitle_" + info.purpose)}
+      </h2>
+      <p className="muted">{t("bkOtpText_" + info.purpose)}</p>
+      {current ? (
+        <>
+          <p className="job-code-value" aria-label={t("bkOtpCodeLabel")}>
+            {current.code}
+          </p>
+          <p className="field-hint">{t("bkOtpValidUntil", { time: at(current.expiresAt) })}</p>
+        </>
+      ) : info.activeUntil ? (
+        <p className="field-hint">{t("bkOtpIssued")}</p>
+      ) : null}
+      {!info.canIssue ? (
+        <p className="field-hint">{t("bkOtpNotYet")}</p>
+      ) : (
+        <Button
+          variant={current ? "outline" : "default"}
+          disabled={issue.isPending}
+          aria-busy={issue.isPending}
+          onClick={() => issue.mutate()}
+        >
+          {t(current || info.activeUntil ? "bkOtpNew" : "bkOtpShow")}
+        </Button>
+      )}
+      <MutationError error={issue.error} />
+    </section>
+  );
+}
+
+/** The before and after photos an operator attached when closing the job. */
+export function JobPhotos({ photos }: { photos: { before: FileRef[]; after: FileRef[] } }) {
+  const { t } = useTranslation();
+  if (photos.before.length + photos.after.length === 0) return null;
+  return (
+    <section className="panel dashboard-section" aria-labelledby="bk-job-photos">
+      <h2 id="bk-job-photos">{t("bkJobPhotos")}</h2>
+      {(["before", "after"] as const).map((kind) =>
+        photos[kind].length > 0 ? (
+          <div key={kind}>
+            <h3>{t(kind === "before" ? "bkPhotosBefore" : "bkPhotosAfter")}</h3>
+            <ul className="photo-grid">
+              {photos[kind].map((file) => (
+                <li key={file.id}>
+                  <Thumbnail file={file} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null,
+      )}
+    </section>
   );
 }
 

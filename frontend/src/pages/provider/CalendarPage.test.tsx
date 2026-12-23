@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { filesApi } from "@/api/files.api";
 import { schedulingApi, type OperatorJob, type ProviderCalendar } from "@/api/scheduling.api";
 import { setLanguage } from "@/config/i18n";
 import { CalendarPage, weekStart } from "@/pages/provider/CalendarPage";
@@ -16,6 +17,11 @@ vi.mock("@/api/scheduling.api", () => ({
     startJob: vi.fn(),
     submitWork: vi.fn(),
   },
+}));
+
+vi.mock("@/api/files.api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/files.api")>()),
+  filesApi: { upload: vi.fn(), blob: vi.fn() },
 }));
 
 const named = (id: string, en: string) => ({ id, nameEn: en, nameTe: en });
@@ -132,6 +138,8 @@ const operatorJob = (over: Partial<OperatorJob> = {}): OperatorJob => ({
     limits: { basis: "ACRE", booked: 2.5, max: 3 },
     actual: null,
     remarks: null,
+    proof: { photosMin: 1, photosMax: 5 },
+    photos: { before: [], after: [] },
   },
   allowedActions: [],
   ...over,
@@ -229,8 +237,16 @@ describe("operator jobs", () => {
     expect(screen.getByText(/You can start this job from/)).toBeVisible();
   });
 
-  test("the operator records the work done, within the limit", async () => {
+  test("the operator closes the job with the work, both photo sets and the farmer's code", async () => {
     const user = userEvent.setup();
+    let uploaded = 0;
+    vi.mocked(filesApi.blob).mockRejectedValue(new Error("no preview in tests"));
+    vi.mocked(filesApi.upload).mockImplementation(async (file) => ({
+      id: "f" + ++uploaded,
+      url: "/api/v1/files/f" + uploaded,
+      originalName: file.name,
+      mimeType: file.type,
+    }));
     vi.mocked(schedulingApi.operatorJob).mockResolvedValue(
       operatorJob({ status: "IN_PROGRESS", allowedActions: ["submitWork"] }),
     );
@@ -253,18 +269,78 @@ describe("operator jobs", () => {
     await user.clear(acres);
     await user.type(acres, "3.5");
     expect(within(dialog).getByText(/at most 3/, { selector: ".field-error" })).toBeVisible();
-    expect(within(dialog).getByRole("button", { name: "Submit work done" })).toBeDisabled();
     await user.clear(acres);
     await user.type(acres, "2.8");
     await user.type(within(dialog).getByLabelText("Remarks (optional)"), "Corner left");
-    await user.click(within(dialog).getByRole("button", { name: "Submit work done" }));
+    // The photos are asked for, with the geo-tag rule under each field.
+    expect(within(dialog).getAllByText(/Upload geo-tagged photos only/)).toHaveLength(2);
+    const submit = within(dialog).getByRole("button", { name: "Submit work done" });
+    expect(submit).toBeDisabled();
+    const photo = (name: string) => new File(["x"], name, { type: "image/png" });
+    await user.upload(within(dialog).getByLabelText("Photos before the work"), photo("before.png"));
+    await user.upload(within(dialog).getByLabelText("Photos after the work"), photo("after.png"));
+    expect(submit).toBeDisabled(); // still no code
+    await user.type(within(dialog).getByLabelText("Code from the farmer"), "12ab34");
+    expect(within(dialog).getByLabelText("Code from the farmer")).toHaveValue("1234");
+    expect(submit).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("Code from the farmer"), "56");
+    expect(submit).toBeEnabled();
+    await user.click(submit);
     await waitFor(() =>
       expect(schedulingApi.submitWork).toHaveBeenCalledWith(
         "b1",
-        { actualAreaAcres: 2.8, remarks: "Corner left" },
+        {
+          actualAreaAcres: 2.8,
+          remarks: "Corner left",
+          beforePhotoIds: ["f1"],
+          afterPhotoIds: ["f2"],
+          completionOtp: "123456",
+        },
         expect.any(String),
       ),
     );
     expect(await screen.findByText("2.8 acres")).toBeVisible();
+  });
+
+  test("starting the job asks for the farmer's code", async () => {
+    const user = userEvent.setup();
+    vi.mocked(schedulingApi.operatorJob).mockResolvedValue(
+      operatorJob({ status: "SCHEDULED", allowedActions: ["start"] }),
+    );
+    vi.mocked(schedulingApi.startJob).mockResolvedValue(
+      operatorJob({ status: "IN_PROGRESS", allowedActions: ["submitWork"] }),
+    );
+    renderAt("/operator/jobs/b1", "/operator/jobs/:jobId", <OperatorJobDetailPage />);
+    await user.click(await screen.findByRole("button", { name: "Start job" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const start = within(dialog).getByRole("button", { name: "Start job" });
+    expect(start).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("Code from the farmer"), "12345");
+    expect(start).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("Code from the farmer"), "6");
+    await user.click(start);
+    await waitFor(() =>
+      expect(schedulingApi.startJob).toHaveBeenCalledWith("b1", "123456", expect.any(String)),
+    );
+    expect(await screen.findByRole("button", { name: "Submit work done" })).toBeVisible();
+  });
+
+  test("a wrong code is explained and the dialog stays open", async () => {
+    const user = userEvent.setup();
+    vi.mocked(schedulingApi.operatorJob).mockResolvedValue(
+      operatorJob({ status: "SCHEDULED", allowedActions: ["start"] }),
+    );
+    vi.mocked(schedulingApi.startJob).mockRejectedValue(
+      Object.assign(new Error("invalid"), {
+        isAxiosError: true,
+        response: { status: 422, data: { code: "OTP_INVALID" } },
+      }),
+    );
+    renderAt("/operator/jobs/b1", "/operator/jobs/:jobId", <OperatorJobDetailPage />);
+    await user.click(await screen.findByRole("button", { name: "Start job" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.type(within(dialog).getByLabelText("Code from the farmer"), "000000");
+    await user.click(within(dialog).getByRole("button", { name: "Start job" }));
+    expect(await within(dialog).findByText(/That code is not correct/)).toBeVisible();
   });
 });

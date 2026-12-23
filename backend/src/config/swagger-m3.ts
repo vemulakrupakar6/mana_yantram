@@ -364,7 +364,7 @@ export const milestone3Schemas = {
     ["action"],
   ),
   FileUpload: object({
-    purpose: enumOf("DOCUMENT", "EQUIPMENT_PHOTO"),
+    purpose: enumOf("DOCUMENT", "EQUIPMENT_PHOTO", "JOB_PHOTO"),
     file: { ...string, format: "binary" },
   }),
   RateCapEnabled: object({ enabled: bool }),
@@ -388,7 +388,7 @@ export const milestone3Schemas = {
     originalName: string,
     mimeType: string,
     sizeBytes: integer,
-    bucket: enumOf("DOCUMENT", "EQUIPMENT_PHOTO"),
+    bucket: enumOf("DOCUMENT", "EQUIPMENT_PHOTO", "JOB_PHOTO"),
   }),
 };
 
@@ -1138,7 +1138,7 @@ paths["/files"] = {
     tags: ["Files"],
     summary: "Upload a file (step 1 of 2)",
     description:
-      "Multipart upload. The type is detected from the bytes, not the declared MIME type or extension. DOCUMENT accepts PDF, JPEG and PNG up to 5 MB; EQUIPMENT_PHOTO accepts JPEG, PNG and WebP up to 8 MB. The returned id is then submitted in a JSON body, which attaches the file. Unattached uploads are deleted after 24 hours.",
+      "Multipart upload. The type is detected from the bytes, not the declared MIME type or extension. DOCUMENT accepts PDF, JPEG and PNG up to 5 MB; EQUIPMENT_PHOTO and JOB_PHOTO accept JPEG, PNG and WebP up to 8 MB. The returned id is then submitted in a JSON body, which attaches the file. Unattached uploads are deleted after 24 hours.",
     security: [{ bearerAuth: [] }],
     parameters: [{ $ref: "#/components/parameters/CsrfProtection" }],
     requestBody: {

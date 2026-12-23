@@ -17,6 +17,25 @@ const origins = z
       }),
     "Use comma-separated, exact HTTP(S) origins without trailing slashes",
   );
+/**
+ * `SENSITIVE_HMAC_KEYS`: `id:secret` pairs, comma separated, newest first. The first key signs new
+ * values; the others only verify values made before a rotation. Ids are stored with the values.
+ */
+function parseKeyring(raw: string) {
+  const ring: { id: string; secret: string }[] = [];
+  for (const part of raw.split(",")) {
+    const at = part.indexOf(":");
+    const id = at < 0 ? "" : part.slice(0, at).trim();
+    const secret = at < 0 ? "" : part.slice(at + 1).trim();
+    if (!/^[A-Za-z0-9_-]{1,16}$/.test(id))
+      return "Each key needs an id of 1-16 letters, digits, - or _";
+    if (secret.length < 32 || secret.startsWith("REPLACE_"))
+      return "Each key secret must be at least 32 characters and not a placeholder";
+    if (ring.some((key) => key.id === id)) return "Key ids must be unique";
+    ring.push({ id, secret });
+  }
+  return ring.length ? ring : "At least one key is required";
+}
 const config = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -52,6 +71,8 @@ const config = z
       .string()
       .min(32)
       .refine((key) => !key.startsWith("REPLACE_")),
+    /** Keyed-HMAC secrets for job codes and sensitive idempotency fingerprints. Required in production. */
+    SENSITIVE_HMAC_KEYS: z.string().optional(),
     AUTH_MODE: z.literal("password").default("password"),
     /** `fake` is for automated tests and browser tests only; production refuses it. */
     PAYMENT_GATEWAY: z.enum(["razorpay", "fake"]).default("razorpay"),
@@ -92,6 +113,17 @@ const config = z
         message: "The fake gateway is not allowed in production",
       });
     }
+    if (value.SENSITIVE_HMAC_KEYS) {
+      const ring = parseKeyring(value.SENSITIVE_HMAC_KEYS);
+      if (typeof ring === "string")
+        ctx.addIssue({ code: "custom", path: ["SENSITIVE_HMAC_KEYS"], message: ring });
+    } else if (value.NODE_ENV === "production") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["SENSITIVE_HMAC_KEYS"],
+        message: "Required in production",
+      });
+    }
     if (value.NODE_ENV === "production" && value.SEED_DEMO_USERS) {
       ctx.addIssue({
         code: "custom",
@@ -99,7 +131,14 @@ const config = z
         message: "Demo users are disabled in production",
       });
     }
-  });
+  })
+  .transform((value) => ({
+    ...value,
+    /** Newest first. Outside production a missing setting falls back to a key derived from AADHAAR_HASH_KEY. */
+    HMAC_KEYRING: (value.SENSITIVE_HMAC_KEYS
+      ? (parseKeyring(value.SENSITIVE_HMAC_KEYS) as { id: string; secret: string }[])
+      : [{ id: "dev", secret: value.AADHAAR_HASH_KEY }]) as { id: string; secret: string }[],
+  }));
 
 const parsed = config.safeParse({ ...process.env, DATABASE_URL: getDatabaseUrl() });
 if (!parsed.success) {

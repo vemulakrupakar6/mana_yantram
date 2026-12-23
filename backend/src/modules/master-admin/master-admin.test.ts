@@ -342,6 +342,47 @@ describe("geography Excel import", () => {
     expect(villages.find((row) => row.lgdCode === v2)?.mandal.district.lgdCode).toBe(d2);
   });
 
+  it("refuses a body that is not a workbook before anything is parsed or saved", async () => {
+    const before = await database.district.count();
+    const field = (res: { body: { errors: { field: string; message: string }[] } }) =>
+      expect(res.body.errors).toEqual([
+        { field: "file", message: "Choose an Excel (.xlsx) workbook." },
+      ]);
+    // Nothing, plain text, a PDF's first bytes, and a ZIP signature cut short.
+    for (const bytes of [
+      Buffer.alloc(0),
+      Buffer.from("district_lgd,district_en,district_te"),
+      Buffer.from("%PDF-1.7 not a workbook"),
+      Buffer.from([0x50, 0x4b, 0x03]),
+    ])
+      await send("districts", bytes).expect(422).expect(field);
+    // Another content type is never read as a file, so there is no body to accept.
+    await as(token)
+      .post(path + "districts")
+      .send({ file: "x" })
+      .expect(422)
+      .expect(field);
+    await as(token)
+      .post(path + "districts")
+      .set("Content-Type", "text/csv")
+      .send("district_lgd,district_en,district_te")
+      .expect(422)
+      .expect(field);
+    // A ZIP that is not a workbook passes the gate and is refused by the parser, with a reason.
+    await send("districts", Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]))
+      .expect(422)
+      .expect((res) =>
+        expect(res.body.errors[0]).toMatchObject({
+          field: "file",
+          message: expect.stringMatching(/readable Excel/),
+        }),
+      );
+    // A good workbook sent to an unknown level is still a 404.
+    const valid = await makeWorkbook("district", [{ name: "Districts", rows: [entry(lgd())] }]);
+    await send("nonsense" as GeoWorkbookLevel, valid).expect(404);
+    expect(await database.district.count()).toBe(before);
+  });
+
   it("reports bad rows, unknown parents and conflicting assignments without saving the workbook", async () => {
     const [added, existing, unknown] = Array.from({ length: 3 }, lgd);
     const parent = await database.district.create({ data: { lgdCode: lgd(), ...names } });

@@ -12,10 +12,12 @@ import { removeStored, writeStored } from "./files.storage.js";
 const allowed: Record<FileBucket, Record<string, string>> = {
   DOCUMENT: { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" },
   EQUIPMENT_PHOTO: { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" },
+  JOB_PHOTO: { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" },
 };
 const folders: Record<FileBucket, string> = {
   DOCUMENT: "documents",
   EQUIPMENT_PHOTO: "equipment-photos",
+  JOB_PHOTO: "job-photos",
 };
 const maxBytes = (bucket: FileBucket) =>
   (bucket === "DOCUMENT" ? env.UPLOAD_MAX_DOCUMENT_MB : env.UPLOAD_MAX_PHOTO_MB) * 1024 * 1024;
@@ -154,10 +156,29 @@ async function isListedEquipmentPhoto(user: UserSummary, file: StoredFile) {
   });
   return Boolean(photo);
 }
+/** A job photo may also be read by the booking's farmer and provider (the operator owns it). */
+async function isPartyToJobPhoto(user: UserSummary, file: StoredFile) {
+  if (
+    file.bucket !== "JOB_PHOTO" ||
+    file.entityType !== "booking" ||
+    !file.entityId ||
+    file.deletedAt
+  )
+    return false;
+  const booking = await database.booking.findFirst({
+    where: {
+      id: file.entityId,
+      OR: [{ farmer: { userId: user.id } }, { provider: { userId: user.id } }],
+    },
+    select: { id: true },
+  });
+  return Boolean(booking);
+}
 export async function readableFile(user: UserSummary, id: string, details: RequestDetails) {
   const file = await database.storedFile.findUnique({ where: { id } });
   if (!file) throw notFound();
   if (file.ownerUserId !== user.id && (await isListedEquipmentPhoto(user, file))) return file;
+  if (file.ownerUserId !== user.id && (await isPartyToJobPhoto(user, file))) return file;
   const providerId = file.entityType ? await resolveProviderId(file) : null;
   const owner = file.ownerUserId === user.id;
   const viaProvider = providerId ? await mayReadProviderFile(user, providerId) : null;

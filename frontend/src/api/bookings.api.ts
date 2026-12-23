@@ -1,5 +1,6 @@
 import type { ApiResponse } from "@/types/auth";
 import { api } from "./axios";
+import type { FileRef } from "./files.api";
 import type { PaymentMode, Price, PricingBasis, SearchPage, Slot } from "./search.api";
 
 export type BookingStatus =
@@ -111,6 +112,10 @@ export interface Completion {
   limits: { basis: PricingBasis; booked: number; max: number };
   actual: { basis: PricingBasis; value: number } | null;
   remarks: string | null;
+  /** How many before and after photos closing the job needs and allows. */
+  proof: { photosMin: number; photosMax: number };
+  /** The photos recorded when the work was submitted. */
+  photos: { before: FileRef[]; after: FileRef[] };
   finalPrice: Price | null;
   finalAmountPaise: number | null;
   /** Still owed after the work (negative while an over-paid advance is refunded). */
@@ -128,6 +133,23 @@ export interface SubmitWorkInput {
   actualHours?: number;
   actualDays?: number;
   remarks?: string;
+  /** The before and after photos (JOB_PHOTO file ids) and the farmer's completion code. */
+  beforePhotoIds: string[];
+  afterPhotoIds: string[];
+  completionOtp: string;
+}
+export type JobOtpPurpose = "START" | "COMPLETE";
+/** Whether the farmer can ask for a code now (never the code itself). */
+export interface JobOtpSummary {
+  purpose: JobOtpPurpose;
+  canIssue: boolean;
+  activeUntil: string | null;
+}
+/** Shown once, to the farmer who asked; not stored. */
+export interface JobOtp {
+  purpose: JobOtpPurpose;
+  code: string;
+  expiresAt: string;
 }
 export type Bucket = "requests" | "active" | "upcoming" | "inProgress" | "past";
 
@@ -211,6 +233,7 @@ export interface Booking {
   updatedAt: string;
 }
 export interface FarmerBooking extends Booking {
+  jobOtp: JobOtpSummary | null;
   plot: { id: string; surveyNo: string };
   provider: { id: string; name: string; type: string; mobile: string | null };
 }
@@ -346,6 +369,9 @@ export const farmerBookingsApi = {
         keyed(key),
       ),
     ),
+  /** Not idempotent on purpose: the code is in this response only. */
+  issueJobOtp: async (id: string, purpose: JobOtpPurpose) =>
+    data(await api.post<ApiResponse<JobOtp>>(`/bookings/${id}/job-otp`, { purpose })),
   confirmCompletion: async (id: string, key: string) =>
     data(
       await api.post<ApiResponse<FarmerBooking>>(
@@ -448,11 +474,12 @@ export const providerBookingsApi = {
         keyed(key),
       ),
     ),
-  start: async (id: string, key: string) =>
+  /** Needs the start code the farmer read out. */
+  start: async (id: string, otp: string, key: string) =>
     data(
       await api.post<ApiResponse<ProviderBooking>>(
         `/provider/bookings/${id}/start`,
-        {},
+        { otp },
         keyed(key),
       ),
     ),

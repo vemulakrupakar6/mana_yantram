@@ -15,8 +15,10 @@ import {
   accept,
   book,
   bookingContext,
+  closeBody,
   eventCodes,
   farmerWithPlot,
+  jobCode,
   key,
   listed,
   mobile,
@@ -98,14 +100,20 @@ async function scheduled(
   ).expect(200);
   return { farmer, p, id };
 }
-/** Scheduled today, started and the work submitted by the provider. */
+/** Scheduled today, started and the work submitted by the provider, with the farmer's codes. */
 async function submitted(mode: Parameters<typeof scheduled>[0], acres: number) {
   const ctx = await scheduled(mode);
   await bookedToday(ctx.id);
-  await post(ctx.p.token, `/provider/bookings/${ctx.id}/start`).expect(200);
-  await post(ctx.p.token, `/provider/bookings/${ctx.id}/submit-work`, {
-    actualAreaAcres: acres,
+  await post(ctx.p.token, `/provider/bookings/${ctx.id}/start`, {
+    otp: await jobCode(ctx.farmer, ctx.id, "START"),
   }).expect(200);
+  await post(
+    ctx.p.token,
+    `/provider/bookings/${ctx.id}/submit-work`,
+    await closeBody(ctx.p.token, await jobCode(ctx.farmer, ctx.id, "COMPLETE"), {
+      actualAreaAcres: acres,
+    }),
+  ).expect(200);
   return ctx;
 }
 
@@ -120,31 +128,39 @@ describe("running the job", () => {
       actual: null,
       balancePaise: null,
     });
-    const tooEarly = await post(p.token, `/provider/bookings/${id}/start`).expect(409);
+    const tooEarly = await post(p.token, `/provider/bookings/${id}/start`, {
+      otp: "123456",
+    }).expect(409);
     expect(tooEarly.body.code).toBe("TOO_EARLY_TO_START");
 
     await bookedToday(id);
     expect((await providerView(p, id)).allowedActions).toContain("start");
-    const started = await post(p.token, `/provider/bookings/${id}/start`).expect(200);
+    // The provider working the job needs the farmer's start code too.
+    await post(p.token, `/provider/bookings/${id}/start`).expect(422);
+    const started = await post(p.token, `/provider/bookings/${id}/start`, {
+      otp: await jobCode(farmer, id, "START"),
+    }).expect(200);
     expect(started.body.data).toMatchObject({ status: "IN_PROGRESS" });
     expect(started.body.data.allowedActions).toEqual(["submitWork"]);
+    expect(started.body.data.completion.proof).toEqual({ photosMin: 1, photosMax: 5 });
     // Starting twice is refused.
-    await post(p.token, `/provider/bookings/${id}/start`).expect(409);
+    await post(p.token, `/provider/bookings/${id}/start`, { otp: "123456" }).expect(409);
 
-    const over = await post(p.token, `/provider/bookings/${id}/submit-work`, {
-      actualAreaAcres: 3.5,
-    }).expect(422);
+    const code = await jobCode(farmer, id, "COMPLETE");
+    const submit = async (extra: object, status: number) =>
+      post(
+        p.token,
+        `/provider/bookings/${id}/submit-work`,
+        await closeBody(p.token, code, extra),
+      ).expect(status);
+    const over = await submit({ actualAreaAcres: 3.5 }, 422);
     expect(over.body.errors[0].field).toBe("actualAreaAcres");
-    await post(p.token, `/provider/bookings/${id}/submit-work`, { actualHours: 2 }).expect(422);
-    await post(p.token, `/provider/bookings/${id}/submit-work`, {
-      actualAreaAcres: 2,
-      actualHours: 2,
-    }).expect(422);
+    await submit({ actualAreaAcres: undefined, actualHours: 2 }, 422);
+    await submit({ actualHours: 2 }, 422);
+    // Without the photos and the code the work is not accepted.
+    await post(p.token, `/provider/bookings/${id}/submit-work`, { actualAreaAcres: 3 }).expect(422);
 
-    const done = await post(p.token, `/provider/bookings/${id}/submit-work`, {
-      actualAreaAcres: 3,
-      remarks: "Extra corner ploughed",
-    }).expect(200);
+    const done = await submit({ actualAreaAcres: 3, remarks: "Extra corner ploughed" }, 200);
     expect(done.body.data).toMatchObject({
       status: "WORK_SUBMITTED",
       completion: {
@@ -155,6 +171,8 @@ describe("running the job", () => {
         finalPrice: { totalPaise: 300_000 },
       },
     });
+    expect(done.body.data.completion.photos.before).toHaveLength(1);
+    expect(done.body.data.completion.photos.after).toHaveLength(1);
     const seen = await farmerView(farmer, id);
     expect(seen.allowedActions).toEqual(["confirm", "dispute"]);
     expect(await eventCodes(farmer.user.id, id)).toEqual(
@@ -162,10 +180,10 @@ describe("running the job", () => {
     );
     // Another provider cannot touch it.
     const stranger = await listed();
-    await post(stranger.token, `/provider/bookings/${id}/start`).expect(404);
+    await post(stranger.token, `/provider/bookings/${id}/start`, { otp: "123456" }).expect(404);
   });
 
-  it("lets the assigned operator start and submit from the portal", async () => {
+  it("lets the assigned operator start and submit from the portal, with the farmer's codes", async () => {
     const farmer = await farmerWithPlot();
     const p = await listed();
     const op = await operatorFor(p);
@@ -179,18 +197,26 @@ describe("running the job", () => {
     const job = (await as(op.token).get(`/operator/jobs/${id}`).expect(200)).body.data;
     expect(job.allowedActions).toEqual(["start"]);
     expect(job.completion.limits).toEqual({ basis: "ACRE", booked: 2.5, max: 3 });
-    await post(other.token, `/operator/jobs/${id}/start`).expect(404);
+    expect(job.completion.proof).toEqual({ photosMin: 1, photosMax: 5 });
+    await post(other.token, `/operator/jobs/${id}/start`, { otp: "123456" }).expect(404);
 
-    const started = await post(op.token, `/operator/jobs/${id}/start`).expect(200);
+    const startCode = await jobCode(farmer, id, "START");
+    const started = await post(op.token, `/operator/jobs/${id}/start`, { otp: startCode }).expect(
+      200,
+    );
     expect(started.body.data).toMatchObject({ status: "IN_PROGRESS" });
-    const sent = await post(op.token, `/operator/jobs/${id}/submit-work`, {
-      actualAreaAcres: 2.5,
-    }).expect(200);
+    const sent = await post(
+      op.token,
+      `/operator/jobs/${id}/submit-work`,
+      await closeBody(op.token, await jobCode(farmer, id, "COMPLETE")),
+    ).expect(200);
     expect(sent.body.data).toMatchObject({
       status: "WORK_SUBMITTED",
       completion: { actual: { basis: "ACRE", value: 2.5 } },
       allowedActions: [],
     });
+    expect(sent.body.data.completion.photos.before).toHaveLength(1);
+    expect(sent.body.data.completion.photos.after).toHaveLength(1);
     expect(sent.body.data).not.toHaveProperty("price");
     expect(await eventCodes(p.user.id, id)).toEqual(
       expect.arrayContaining(["JOB_STARTED", "WORK_SUBMITTED"]),

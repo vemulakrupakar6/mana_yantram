@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { database } from "./config/database.js";
 import { openApi } from "./config/swagger.js";
@@ -193,12 +193,22 @@ function calls(): Call[] {
       path: `/provider/bookings/${b}/reschedule-requests/${rid}/respond`,
       body: { accept: false },
     },
-    { role: "provider", method: "post", path: `/provider/bookings/${b}/start` },
+    {
+      role: "provider",
+      method: "post",
+      path: `/provider/bookings/${b}/start`,
+      body: { otp: "123456" },
+    },
     {
       role: "provider",
       method: "post",
       path: `/provider/bookings/${b}/submit-work`,
-      body: { actualAreaAcres: 2.5 },
+      body: {
+        actualAreaAcres: 2.5,
+        beforePhotoIds: [randomUUID()],
+        afterPhotoIds: [randomUUID()],
+        completionOtp: "123456",
+      },
     },
     {
       role: "provider",
@@ -207,12 +217,28 @@ function calls(): Call[] {
       body: { amountPaise: 250_000 },
     },
     { role: "operator", method: "get", path: `/operator/jobs/${b}` },
-    { role: "operator", method: "post", path: `/operator/jobs/${b}/start` },
+    {
+      role: "operator",
+      method: "post",
+      path: `/operator/jobs/${b}/start`,
+      body: { otp: "123456" },
+    },
     {
       role: "operator",
       method: "post",
       path: `/operator/jobs/${b}/submit-work`,
-      body: { actualAreaAcres: 2.5 },
+      body: {
+        actualAreaAcres: 2.5,
+        beforePhotoIds: [randomUUID()],
+        afterPhotoIds: [randomUUID()],
+        completionOtp: "123456",
+      },
+    },
+    {
+      role: "farmer",
+      method: "post",
+      path: `/bookings/${b}/job-otp`,
+      body: { purpose: "START" },
     },
     { role: "officer", method: "get", path: `/admin/bookings/${b}` },
   ];

@@ -24,7 +24,7 @@ import {
   BookingTimeline,
   NextStep,
 } from "@/components/bookings/BookingParts";
-import { FarmerCompletionActions, FinalBill } from "@/components/bookings/Completion";
+import { FarmerCompletionActions, FinalBill, JobCodePanel } from "@/components/bookings/Completion";
 import { PayAdvance } from "@/components/bookings/PayAdvance";
 import { CrewFact, RescheduleDialog, ReschedulePanel } from "@/components/bookings/Scheduling";
 import { Pagination } from "@/components/common/DataTable";
@@ -395,6 +395,7 @@ function FarmerBookingDetail({ booking }: { booking: FarmerBooking }) {
         <BookingStatusBadge status={booking.status} />
       </PageHeader>
       <NextStep booking={booking} side="FARMER" />
+      <JobCodePanel booking={booking} />
       {booking.allowedActions.length > 0 && (
         <div className="booking-actions">
           {can("payAdvance") && <PayAdvance booking={booking} />}

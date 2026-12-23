@@ -5,7 +5,7 @@ import { ArrowLeft, Navigation } from "lucide-react";
 import axios from "axios";
 import { schedulingApi, type JobBucket, type OperatorJob } from "@/api/scheduling.api";
 import { BookingStatusBadge, useIstDateTime } from "@/components/bookings/BookingParts";
-import { StartJobButton, SubmitWorkDialog } from "@/components/bookings/Completion";
+import { JobPhotos, StartJobButton, SubmitWorkDialog } from "@/components/bookings/Completion";
 import { Pagination } from "@/components/common/DataTable";
 import { EmptyState, ErrorState, FullPageLoader, PageHeader } from "@/components/common/shared";
 import { Button } from "@/components/ui/button";
@@ -148,11 +148,15 @@ function JobDetail({ job }: { job: OperatorJob }) {
       {(job.plot.location || job.allowedActions.length > 0) && (
         <div className="booking-actions">
           {can("start") && (
-            <StartJobButton run={(key) => schedulingApi.startJob(job.id, key)} onDone={update} />
+            <StartJobButton
+              run={(otp, key) => schedulingApi.startJob(job.id, otp, key)}
+              onDone={update}
+            />
           )}
           {can("submitWork") && (
             <SubmitWorkDialog
               limits={c.limits}
+              proof={c.proof}
               run={(input, key) => schedulingApi.submitWork(job.id, input, key)}
               onDone={update}
             />
@@ -273,6 +277,7 @@ function JobDetail({ job }: { job: OperatorJob }) {
           </div>
         </dl>
       </section>
+      <JobPhotos photos={c.photos} />
     </div>
   );
 }

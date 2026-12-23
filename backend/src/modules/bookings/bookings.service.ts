@@ -1,3 +1,4 @@
+import { jobOtpSummary } from "../job-otp/job-otp.service.js";
 import type { BookingActor, BookingStatus, Prisma } from "@prisma/client";
 import { database } from "../../config/database.js";
 import { AppError } from "../../common/errors/app-error.js";
@@ -12,7 +13,11 @@ import { freeUnitIds } from "../search/search.repository.js";
 import { search } from "../search/search.service.js";
 import { applyCancel, settleDeadlines } from "./booking-actions.js";
 import { expirePendingFor, rescheduleSummary } from "../scheduling/reschedule.service.js";
-import { autoCompleteDue, completionSummary } from "../completion/completion.service.js";
+import {
+  autoCompleteDue,
+  completionSummary,
+  jobPhotosSelect,
+} from "../completion/completion.service.js";
 import {
   allowedActions,
   assertTransition,
@@ -492,6 +497,7 @@ const detailInclude = {
       operator: { select: { id: true, fullName: true, user: { select: { mobile: true } } } },
     },
   },
+  jobPhotos: jobPhotosSelect,
 } satisfies Prisma.BookingInclude;
 type DetailRow = Prisma.BookingGetPayload<{ include: typeof detailInclude }>;
 
@@ -599,6 +605,8 @@ export async function farmerView(user: UserSummary, id: string) {
     {
       ...common(row, "FARMER"),
       payments: await paymentsOf(row.id),
+      /** Whether the farmer can ask for a start or completion code now (never the code itself). */
+      jobOtp: await jobOtpSummary(row),
       plot: row.plot,
       provider: {
         id: row.provider.id,

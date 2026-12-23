@@ -9,6 +9,7 @@ import {
   clearRateLimits,
   closeDatabase,
   createDepartmentUser,
+  files,
   password,
   uniqueMobile,
   uniqueUsername,
@@ -184,20 +185,52 @@ async function providerAssigns(page: Page, bookingId: string, operatorName: stri
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText(/Scheduled\. Reminders come/)).toBeVisible();
 }
-/** Operator: on the day (moved to today in the database), start the job and record 2.5 acres. */
-async function operatorWorks(page: Page, bookingId: string) {
+/** The farmer's booking page shows the code for whoever works the job (only the farmer's own screen does). */
+async function farmerShowsCode(page: Page, bookingId: string) {
+  await page.goto("/farmer/bookings/" + bookingId);
+  await page.getByRole("button", { name: "Show the code" }).click();
+  const code = (await page.locator(".job-code-value").textContent())?.trim() ?? "";
+  expect(code).toMatch(/^\d{6}$/);
+  return code;
+}
+/**
+ * The crew (the operator, or the provider on their own page): on the day (moved to today in the
+ * database), start the job with the farmer's start code, then close it with 2.5 acres, before and
+ * after photos and the farmer's completion code.
+ */
+async function crewWorks(
+  page: Page,
+  farmerPage: Page,
+  bookingId: string,
+  path = "/operator/jobs/",
+) {
   await database.booking.update({
     where: { id: bookingId },
     data: { preferredDate: new Date(istDate(0) + "T00:00:00Z") },
   });
-  await page.goto("/operator/jobs/" + bookingId);
+  await page.goto(path + bookingId);
   await page.getByRole("button", { name: "Start job" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Start job" }).click();
+  const start = page.getByRole("alertdialog");
+  // A wrong code is refused with a clear message and the job stays scheduled.
+  const startCode = await farmerShowsCode(farmerPage, bookingId);
+  await start.getByLabel("Code from the farmer").fill(startCode === "000000" ? "000001" : "000000");
+  await start.getByRole("button", { name: "Start job" }).click();
+  await expect(start.getByText(/That code is not correct/)).toBeVisible();
+  await start.getByLabel("Code from the farmer").fill(startCode);
+  await start.getByRole("button", { name: "Start job" }).click();
   await page.getByRole("button", { name: "Submit work done" }).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog.getByLabel("Area worked (acres)")).toHaveValue("2.5");
+  await expect(dialog.getByText(/Upload geo-tagged photos only/).first()).toBeVisible();
+  await dialog.getByLabel("Photos before the work").setInputFiles(files.photo);
+  await dialog.getByLabel("Photos after the work").setInputFiles(files.photo);
+  await expect(dialog.getByRole("img")).toHaveCount(2);
+  await dialog
+    .getByLabel("Code from the farmer")
+    .fill(await farmerShowsCode(farmerPage, bookingId));
   await dialog.getByRole("button", { name: "Submit work done" }).click();
   await expect(page.getByText("2.5 acres", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Job photos" })).toBeVisible();
 }
 async function farmerConfirmsWork(page: Page, bookingId: string, balance: string) {
   await page.goto("/farmer/bookings/" + bookingId);
@@ -226,7 +259,7 @@ test("online: search, book, accept, pay the advance, assign, work, confirm and p
 
   await providerAssigns(seller.page, bookingId, provider.operatorName);
   const operator = await actor(browser, provider.operatorUsername);
-  await operatorWorks(operator.page, bookingId);
+  await crewWorks(operator.page, farmer.page, bookingId);
 
   await farmerConfirmsWork(farmer.page, bookingId, "₹1,750");
   await farmer.page.getByRole("button", { name: "Pay balance ₹1,750" }).click();
@@ -250,8 +283,8 @@ test("cash: the provider records the cash and the farmer confirms it", async ({ 
   const seller = await actor(browser, provider.username);
   await providerAccepts(seller.page, bookingId);
   await providerAssigns(seller.page, bookingId, provider.operatorName);
-  const operator = await actor(browser, provider.operatorUsername);
-  await operatorWorks(operator.page, bookingId);
+  // The provider works this one from their own booking page: the same codes and photos apply.
+  await crewWorks(seller.page, farmer.page, bookingId, "/provider/bookings/");
   await farmerConfirmsWork(farmer.page, bookingId, "₹2,500");
 
   await seller.page.goto("/provider/bookings/" + bookingId);
@@ -271,7 +304,7 @@ test("cash: the provider records the cash and the farmer confirms it", async ({ 
     .getByRole("button", { name: "Confirm cash paid" })
     .click();
   await expect(farmer.page.getByText("Completed and paid. Thank you.")).toBeVisible();
-  for (const a of [farmer, seller, operator]) await a.context.close();
+  for (const a of [farmer, seller]) await a.context.close();
 });
 
 test("an administrator's new cancellation rule decides the farmer's refund", async ({

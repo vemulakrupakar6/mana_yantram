@@ -53,6 +53,8 @@ Use base URL `http://localhost:5000/api/v1` in local development. Swagger UI is 
 | `EQUIPMENT_HAS_BOOKINGS`, `UNIT_HAS_BOOKINGS`, `OPERATOR_HAS_JOBS`                                                                           | 409    | Cannot deactivate while future jobs depend on it                                                                                                             |
 | `RESCHEDULE_PENDING`, `RESCHEDULE_LIMIT`, `RESCHEDULE_OWN_REQUEST`, `RESCHEDULE_NOT_PENDING`, `RESCHEDULE_EXPIRED`, `TOO_LATE_TO_RESCHEDULE` | 409    | Reschedule rules: one open request, a maximum number, the other party answers, before the slot                                                               |
 | `TOO_EARLY_TO_START`                                                                                                                         | 409    | The job can be started only on the booked day (IST)                                                                                                          |
+| `OTP_INVALID`                                                                                                                                | 422    | The job code is wrong; the attempt is counted (5 allowed per code)                                                                                           |
+| `OTP_NOT_ACTIVE`                                                                                                                             | 422    | No usable code: none issued, already used, expired or locked after 5 wrong tries. The farmer asks for a new one                                              |
 | `CASH_NOT_ALLOWED`                                                                                                                           | 409    | The balance of this online booking must be paid online (booking setting `allowCashBalance` is off)                                                           |
 | `PAYMENT_WINDOW_CLOSED`                                                                                                                      | 409    | The time to pay the advance has run out                                                                                                                      |
 | `PAYMENT_SIGNATURE_INVALID`                                                                                                                  | 422    | The Checkout signature did not verify                                                                                                                        |
@@ -70,12 +72,12 @@ Use base URL `http://localhost:5000/api/v1` in local development. Swagger UI is 
 
 `DRAFT` (provider edits, then **submit**) becomes `SUBMITTED` (locked while the department reviews). An officer then **approves** (`APPROVED`), **returns** with remarks (`RETURNED`, the provider fixes the flagged items and resubmits) or **rejects** (`REJECTED`, final). An approved provider can be **suspended** (`SUSPENDED`, then **reinstated**) or **blacklisted** (final, from approved or suspended). Edits are allowed as follows:
 
-| Section                                                  | DRAFT / RETURNED | APPROVED / SUSPENDED | SUBMITTED | REJECTED / BLACKLISTED |
-| -------------------------------------------------------- | ---------------- | -------------------- | --------- | ---------------------- |
+| Section                                                  | DRAFT / RETURNED | APPROVED / SUSPENDED         | SUBMITTED | REJECTED / BLACKLISTED |
+| -------------------------------------------------------- | ---------------- | ---------------------------- | --------- | ---------------------- |
 | Profile, provider documents, bank account                | yes              | change request when approved | locked    | locked                 |
-| Equipment, units, photos, rate card, equipment documents | yes              | yes                  | locked    | locked                 |
-| Coverage and working hours                               | yes              | yes                  | locked    | locked                 |
-| Operators and availability blocks                        | yes              | yes                  | yes       | locked                 |
+| Equipment, units, photos, rate card, equipment documents | yes              | yes                          | locked    | locked                 |
+| Coverage and working hours                               | yes              | yes                          | locked    | locked                 |
+| Operators and availability blocks                        | yes              | yes                          | yes       | locked                 |
 
 Approval needs every required document and the bank account accepted. Returning needs a remark, a field remark, or a returned item. Rejecting needs remarks. Only `provider.view` holders in the provider's jurisdiction can see an application; `provider.verify` allows review, approve, return, reject and the bank reveal; `provider.suspend` allows suspend, blacklist and reinstate.
 
@@ -316,17 +318,20 @@ A farmer's request starts `REQUESTED`. The provider **accepts** it before the ac
 
 ### Completion
 
-| Method and path                            | Access                 | Purpose                                                              |
-| ------------------------------------------ | ---------------------- | -------------------------------------------------------------------- |
-| POST /provider/bookings/{id}/start         | Bearer and CSRF header | Start the job (SCHEDULED → IN_PROGRESS), from the booked day         |
-| POST /provider/bookings/{id}/submit-work   | Bearer and CSRF header | Record the work done and bill it (IN_PROGRESS → WORK_SUBMITTED)      |
-| POST /operator/jobs/{id}/start             | Bearer and CSRF header | Start the job (SCHEDULED → IN_PROGRESS), from the booked day         |
-| POST /operator/jobs/{id}/submit-work       | Bearer and CSRF header | Record the work done and bill it (IN_PROGRESS → WORK_SUBMITTED)      |
-| POST /bookings/{id}/confirm-completion     | Bearer and CSRF header | Accept the work and the final bill (WORK_SUBMITTED → COMPLETED)      |
-| POST /bookings/{id}/dispute                | Bearer and CSRF header | Dispute the work or the bill (WORK_SUBMITTED → DISPUTED, read-only)  |
-| POST /provider/bookings/{id}/cash-received | Bearer and CSRF header | Record the balance received in cash (payment status CASH_RECORDED)   |
-| POST /bookings/{id}/confirm-cash           | Bearer and CSRF header | Confirm paying the recorded cash; the booking closes                 |
-| POST /bookings/{id}/dispute-cash           | Bearer and CSRF header | Say the recorded cash was not paid (COMPLETED → DISPUTED, read-only) |
+| Method and path                            | Access                 | Purpose                                                                                             |
+| ------------------------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------- |
+| POST /provider/bookings/{id}/start         | Bearer and CSRF header | Start the job with the farmer's start code (SCHEDULED → IN_PROGRESS)                                |
+| POST /provider/bookings/{id}/submit-work   | Bearer and CSRF header | Record the work with before and after photos and the completion code (IN_PROGRESS → WORK_SUBMITTED) |
+| POST /bookings/{id}/job-otp                | Bearer and CSRF header | Farmer: get the 6-digit code to tell whoever works the job (`START` or `COMPLETE`)                  |
+| POST /operator/jobs/{id}/start             | Bearer and CSRF header | Start the job with the farmer's start code (SCHEDULED → IN_PROGRESS)                                |
+| POST /operator/jobs/{id}/submit-work       | Bearer and CSRF header | Record the work with before and after photos and the completion code (IN_PROGRESS → WORK_SUBMITTED) |
+| POST /bookings/{id}/confirm-completion     | Bearer and CSRF header | Accept the work and the final bill (WORK_SUBMITTED → COMPLETED)                                     |
+| POST /bookings/{id}/dispute                | Bearer and CSRF header | Dispute the work or the bill (WORK_SUBMITTED → DISPUTED, read-only)                                 |
+| POST /provider/bookings/{id}/cash-received | Bearer and CSRF header | Record the balance received in cash (payment status CASH_RECORDED)                                  |
+| POST /bookings/{id}/confirm-cash           | Bearer and CSRF header | Confirm paying the recorded cash; the booking closes                                                |
+| POST /bookings/{id}/dispute-cash           | Bearer and CSRF header | Say the recorded cash was not paid (COMPLETED → DISPUTED, read-only)                                |
+
+**Job codes and photos.** Neither the assigned operator nor the provider can start or close a job without a one-time code from the farmer. The farmer calls `POST /bookings/{id}/job-otp` with `{ "purpose": "START" | "COMPLETE" }` and tells the operator the 6-digit `code` returned; it is shown only in that response (never stored, logged or audited; only a keyed HMAC is kept). A code lasts 15 minutes, allows 5 attempts and works once; asking again replaces it. SMS delivery is a placeholder (`backend/src/modules/job-otp/otp-delivery.ts`). The crew starts with `{ "otp" }` and closes with the usual work fields plus `beforePhotoIds` and `afterPhotoIds` (1 to 5 each, uploaded with purpose `JOB_PHOTO`) and `completionOtp`. The server does not verify that photos are geo-tagged; the form only asks for it. The start and submit-work routes (`/operator/jobs/{id}/...` and `/provider/bookings/{id}/...`) fingerprint their `Idempotency-Key` requests with a keyed HMAC (`SENSITIVE_HMAC_KEYS`) so the code is never hashed in the clear.
 
 ### Money
 

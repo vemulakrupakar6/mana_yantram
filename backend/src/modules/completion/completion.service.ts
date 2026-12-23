@@ -24,13 +24,23 @@ import {
 import { withdrawPendingReschedules } from "../scheduling/reschedule.service.js";
 import { conflict, invalid, lockFor } from "../scheduling/reservations.js";
 import { balanceDue, closeIfSettled } from "./settlement.js";
-import type { CashInput, DisputeInput, SubmitWorkInput } from "./completion.schema.js";
+import { attachFile, present } from "../files/files.service.js";
+import { otpInvalid, verifyJobOtp } from "../job-otp/job-otp.service.js";
+import { JOB_PHOTOS_MAX, JOB_PHOTOS_MIN } from "./completion.schema.js";
+import type {
+  CashInput,
+  CompletionProof,
+  DisputeInput,
+  SubmitWorkInput,
+} from "./completion.schema.js";
 
 /**
  * Completion (implementation plan §11, FR-EXE reduced): the crew starts the job and submits the
  * actual work, the final bill is computed from the booking's snapshot, the farmer confirms (or the
  * system after `autoCompleteHours`, if enabled) or disputes, and the balance is paid online or in
- * cash. The booking closes once nothing is due. No OTP, GPS or photos (SRS §3.8 replaces these).
+ * cash. The booking closes once nothing is due. Every job is also proven on site, whoever works it
+ * (the provider or the assigned operator): the farmer's start code to begin, and before/after photos
+ * plus the farmer's completion code to close. No GPS or offline mode.
  */
 type Tx = Prisma.TransactionClient;
 type Crew = "PROVIDER" | "OPERATOR";
@@ -84,14 +94,24 @@ const bookingNotice = (
 
 /* ----------------------------------- start ----------------------------------- */
 
-/** FR-EXE-04 (reduced): the assigned operator or the provider starts the job on the booked day. */
-export async function startJob(user: UserSummary, id: string, role: Crew, details: RequestDetails) {
+/**
+ * FR-EXE-04 (reduced): the assigned operator or the provider starts the job on the booked day, with
+ * the start code the farmer issued.
+ */
+export async function startJob(
+  user: UserSummary,
+  id: string,
+  role: Crew,
+  details: RequestDetails,
+  startOtp: string,
+) {
   const now = new Date();
-  await database.$transaction(async (tx) => {
+  const wrongCode = await database.$transaction(async (tx) => {
     const booking = await lockForCrew(tx, id, user, role);
     const to = assertTransition(booking.status, "start", role, booking);
     if (now < startableFrom(booking))
       throw conflict("TOO_EARLY_TO_START", "The job can be started on the booked day.");
+    if (!(await verifyJobOtp(tx, booking, "START", startOtp, now))) return true;
     await withdrawPendingReschedules(tx, id, now);
     await updateBooking(tx, booking, { status: to, startedAt: now });
     await recordEvent(tx, {
@@ -102,7 +122,11 @@ export async function startJob(user: UserSummary, id: string, role: Crew, detail
       actorUserId: user.id,
       actorRole: role,
     });
-    await audit(tx, details, "JOB_STARTED", user.id, { entityType: "booking", entityId: id });
+    await audit(tx, details, "JOB_STARTED", user.id, {
+      entityType: "booking",
+      entityId: id,
+      metadata: { otpVerified: true },
+    });
     await notify(
       tx,
       bookingNotice(
@@ -113,7 +137,10 @@ export async function startJob(user: UserSummary, id: string, role: Crew, detail
         "JOB_STARTED",
       ),
     );
+    return false;
   });
+  // A wrong code is counted inside the transaction (which committed); the caller is told now.
+  if (wrongCode) throw otpInvalid();
 }
 
 /* -------------------------------- submit work -------------------------------- */
@@ -135,9 +162,10 @@ export async function submitWork(
   role: Crew,
   input: SubmitWorkInput,
   details: RequestDetails,
+  proof: CompletionProof,
 ) {
   const now = new Date();
-  await database.$transaction(async (tx) => {
+  const wrongCode = await database.$transaction(async (tx) => {
     const booking = await lockForCrew(tx, id, user, role);
     const to = assertTransition(booking.status, "submitWork", role, booking);
     const snap = snapshotOf(booking);
@@ -173,6 +201,8 @@ export async function submitWork(
         throw invalid(field, "With the agreed price change this amount of work cannot be billed.");
       throw error;
     }
+    if (!(await verifyJobOtp(tx, booking, "COMPLETE", proof.completionOtp, now))) return true;
+    await attachJobPhotos(tx, user, id, proof);
     const hours = snap.settings.autoCompleteHours;
     await updateBooking(tx, booking, {
       status: to,
@@ -197,12 +227,12 @@ export async function submitWork(
       actorUserId: user.id,
       actorRole: role,
       reason: input.remarks || null,
-      meta: { basis, quantityH, finalPaise: finalPrice.totalPaise },
+      meta: { basis, quantityH, finalPaise: finalPrice.totalPaise, ...proofMeta(proof) },
     });
     await audit(tx, details, "WORK_SUBMITTED", user.id, {
       entityType: "booking",
       entityId: id,
-      metadata: { basis, quantityH, finalPaise: finalPrice.totalPaise },
+      metadata: { basis, quantityH, finalPaise: finalPrice.totalPaise, ...proofMeta(proof) },
     });
     await notify(
       tx,
@@ -215,7 +245,62 @@ export async function submitWork(
         { amountPaise: finalPrice.totalPaise },
       ),
     );
+    return false;
   });
+  if (wrongCode) throw otpInvalid();
+}
+
+/** Counts only; the code itself never goes into the timeline or the audit log. */
+const proofMeta = (proof: CompletionProof) => ({
+  otpVerified: true,
+  photos: { before: proof.beforePhotoIds.length, after: proof.afterPhotoIds.length },
+});
+
+/** Claims the crew's uploaded files for this booking and records which are before and after. */
+async function attachJobPhotos(
+  tx: Tx,
+  user: UserSummary,
+  bookingId: string,
+  proof: CompletionProof,
+) {
+  const groups = [
+    ["BEFORE", proof.beforePhotoIds],
+    ["AFTER", proof.afterPhotoIds],
+  ] as const;
+  for (const [kind, ids] of groups)
+    for (const [sortOrder, fileId] of ids.entries()) {
+      await attachFile(tx, {
+        fileId,
+        userId: user.id,
+        bucket: "JOB_PHOTO",
+        entityType: "booking",
+        entityId: bookingId,
+      });
+      await tx.jobPhoto.create({ data: { fileId, bookingId, kind, sortOrder } });
+    }
+}
+
+/** The job photos as a booking view selects them. */
+export const jobPhotosSelect = {
+  orderBy: [{ kind: "asc" }, { sortOrder: "asc" }],
+  select: {
+    kind: true,
+    file: {
+      select: { id: true, originalName: true, mimeType: true, sizeBytes: true, bucket: true },
+    },
+  },
+} satisfies Prisma.Booking$jobPhotosArgs;
+type JobPhotoRow = Prisma.JobPhotoGetPayload<{ select: (typeof jobPhotosSelect)["select"] }>;
+
+/** What closing a job takes (the photo limits) and the photos recorded for it. */
+export function jobProof(photos: JobPhotoRow[]) {
+  return {
+    proof: { photosMin: JOB_PHOTOS_MIN, photosMax: JOB_PHOTOS_MAX },
+    photos: {
+      before: photos.filter((p) => p.kind === "BEFORE").map((p) => present(p.file)),
+      after: photos.filter((p) => p.kind === "AFTER").map((p) => present(p.file)),
+    },
+  };
 }
 
 /* -------------------------------- completion --------------------------------- */
@@ -508,6 +593,7 @@ export async function completionSummary(
     cashConfirmedAt: Date | null;
     workRemarks: string | null;
     disputeReason: string | null;
+    jobPhotos: JobPhotoRow[];
   },
   actor: BookingActor,
   actions: string[],
@@ -542,6 +628,7 @@ export async function completionSummary(
         ? { basis: snap.finalQuantity.basis, value: snap.finalQuantity.quantityH / 100 }
         : null,
       remarks: row.workRemarks,
+      ...jobProof(row.jobPhotos),
       finalPrice: snap.finalPrice ?? null,
       finalAmountPaise: row.finalAmountPaise,
       /** Still owed after the work (negative: being refunded); null before the final bill. */

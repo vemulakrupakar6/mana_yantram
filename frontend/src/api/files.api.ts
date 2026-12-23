@@ -1,7 +1,7 @@
 import type { ApiResponse } from "@/types/auth";
 import { api } from "./axios";
 
-export type FilePurpose = "DOCUMENT" | "EQUIPMENT_PHOTO";
+export type FilePurpose = "DOCUMENT" | "EQUIPMENT_PHOTO" | "JOB_PHOTO";
 export interface FileRef {
   id: string;
   url: string;

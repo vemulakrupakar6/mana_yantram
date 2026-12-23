@@ -1,14 +1,14 @@
 import { useRef } from "react";
-import { ArrowDown, ArrowUp, X } from "lucide-react";
+import { ArrowDown, ArrowUp, MapPin, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { type FileRef } from "@/api/files.api";
+import { type FilePurpose, type FileRef } from "@/api/files.api";
 import { Button } from "@/components/ui/button";
 import { useFileObjectUrl } from "@/hooks/useFileObjectUrl";
 import { fileRules } from "@/utils/file-rules";
 import { FormField } from "./fields";
 import { useFileUpload } from "./FileUploadField";
 
-function Thumbnail({ file }: { file: FileRef }) {
+export function Thumbnail({ file }: { file: FileRef }) {
   const { src, isError } = useFileObjectUrl(file.url);
   return src ? (
     <img src={src} alt={file.originalName} className="photo-thumb" />
@@ -25,6 +25,8 @@ export function MultiPhotoField({
   max = 5,
   error,
   disabled,
+  purpose = "EQUIPMENT_PHOTO",
+  tag,
 }: {
   id: string;
   label: string;
@@ -33,10 +35,14 @@ export function MultiPhotoField({
   max?: number;
   error?: string;
   disabled?: boolean;
+  /** Which kind of file this uploads (equipment photos by default). */
+  purpose?: Extract<FilePurpose, "EQUIPMENT_PHOTO" | "JOB_PHOTO">;
+  /** A short note shown under the field, e.g. a rule about what to upload. */
+  tag?: string;
 }) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
-  const { upload, uploading, errorKey } = useFileUpload("EQUIPMENT_PHOTO");
+  const { upload, uploading, errorKey } = useFileUpload(purpose);
   const message = error ?? errorKey ?? undefined;
   const move = (index: number, by: -1 | 1) => {
     const next = [...value];
@@ -56,7 +62,7 @@ export function MultiPhotoField({
         type="file"
         multiple
         className="sr-only"
-        accept={fileRules.EQUIPMENT_PHOTO.accept}
+        accept={fileRules[purpose].accept}
         disabled={disabled || uploading || value.length >= max}
         onChange={async (event) => {
           const files = [...(event.target.files ?? [])].slice(0, max - value.length);
@@ -117,6 +123,12 @@ export function MultiPhotoField({
       >
         {t("addPhotos")} ({value.length}/{max})
       </Button>
+      {tag && (
+        <p className="photo-tag">
+          <MapPin aria-hidden="true" size={14} />
+          {tag}
+        </p>
+      )}
     </FormField>
   );
 }

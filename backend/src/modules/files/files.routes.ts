@@ -33,7 +33,7 @@ const receive: RequestHandler = (req, res, next) => {
     next(error);
   });
 };
-const purposeSchema = z.enum(["DOCUMENT", "EQUIPMENT_PHOTO"]);
+const purposeSchema = z.enum(["DOCUMENT", "EQUIPMENT_PHOTO", "JOB_PHOTO"]);
 
 export const filesRoutes = Router();
 filesRoutes.post(
@@ -46,7 +46,7 @@ filesRoutes.post(
     const purpose = purposeSchema.safeParse(req.body?.purpose);
     if (!purpose.success)
       throw new AppError(422, "VALIDATION_ERROR", "Validation failed.", [
-        { field: "purpose", message: "Use DOCUMENT or EQUIPMENT_PHOTO." },
+        { field: "purpose", message: "Use DOCUMENT, EQUIPMENT_PHOTO or JOB_PHOTO." },
       ]);
     if (!req.file)
       throw new AppError(422, "VALIDATION_ERROR", "Validation failed.", [

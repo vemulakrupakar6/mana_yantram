@@ -15,6 +15,8 @@ import {
   bookingContext,
   bookingDate,
   farmerWithPlot,
+  closeBody,
+  jobCode,
   key,
   listed,
   mobile,
@@ -102,10 +104,14 @@ async function scheduledToday(
 }
 async function submitted(p: Listed, mode?: "CASH_ON_COMPLETION" | "ONLINE_ADVANCE") {
   const ctx = await scheduledToday(p, mode);
-  await post(p.token, `/provider/bookings/${ctx.id}/start`).expect(200);
-  await post(p.token, `/provider/bookings/${ctx.id}/submit-work`, {
-    actualAreaAcres: 2.5,
+  await post(p.token, `/provider/bookings/${ctx.id}/start`, {
+    otp: await jobCode(ctx.farmer, ctx.id, "START"),
   }).expect(200);
+  await post(
+    p.token,
+    `/provider/bookings/${ctx.id}/submit-work`,
+    await closeBody(p.token, await jobCode(ctx.farmer, ctx.id, "COMPLETE")),
+  ).expect(200);
   return ctx;
 }
 
@@ -200,10 +206,11 @@ describe("completion races", () => {
   it("the provider and the operator starting together: started once", async () => {
     const p = await listed();
     const op = await operatorOf(p);
-    const { id } = await scheduledToday(p, "CASH_ON_COMPLETION", op.operator.id);
+    const { farmer, id } = await scheduledToday(p, "CASH_ON_COMPLETION", op.operator.id);
+    const otp = await jobCode(farmer, id, "START");
     const results = await Promise.all([
-      post(p.token, `/provider/bookings/${id}/start`),
-      post(op.token, `/operator/jobs/${id}/start`),
+      post(p.token, `/provider/bookings/${id}/start`, { otp }),
+      post(op.token, `/operator/jobs/${id}/start`, { otp }),
     ]);
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(await database.bookingEvent.count({ where: { bookingId: id, action: "start" } })).toBe(

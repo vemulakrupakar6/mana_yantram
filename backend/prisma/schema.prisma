@@ -296,6 +296,7 @@ enum DocumentScope {
 enum FileBucket {
   DOCUMENT
   EQUIPMENT_PHOTO
+  JOB_PHOTO
 }
 
 model ServiceCategory {
@@ -415,6 +416,7 @@ model StoredFile {
   changeDocument   ProviderChangeDocument?
   equipmentPhoto   EquipmentPhoto?
   operatorLicence  Operator?
+  jobPhoto         JobPhoto?
 
   @@index([ownerUserId, attachedAt])
   @@index([entityType, entityId])
@@ -891,15 +893,17 @@ enum IdempotencyState {
 }
 
 model IdempotencyKey {
-  userId         String           @map("user_id") @db.Uuid
-  key            String           @db.VarChar(100)
-  endpoint       String           @db.VarChar(200)
-  requestHash    String           @map("request_hash") @db.Char(64)
-  state          IdempotencyState @default(IN_PROGRESS)
-  responseStatus Int?             @map("response_status")
-  responseBody   Json?            @map("response_body")
-  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId           String           @map("user_id") @db.Uuid
+  key              String           @db.VarChar(100)
+  endpoint         String           @db.VarChar(200)
+  requestHash      String           @map("request_hash") @db.Char(64)
+  /// Set when request_hash is a keyed HMAC (the id of the key that made it); null for a plain SHA-256.
+  fingerprintKeyId String?          @map("fingerprint_key_id") @db.VarChar(16)
+  state            IdempotencyState @default(IN_PROGRESS)
+  responseStatus   Int?             @map("response_status")
+  responseBody     Json?            @map("response_body")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, key])
   @@index([createdAt])
@@ -1099,6 +1103,8 @@ model Booking {
   refunds              Refund[]
   paymentExceptions    PaymentException[]
   reschedules          BookingReschedule[]
+  jobOtps              JobOtp[]
+  jobPhotos            JobPhoto[]
 
   @@index([providerId, status])
   @@index([farmerId, createdAt(sort: Desc)])
@@ -1330,4 +1336,49 @@ model PaymentException {
 
   @@unique([gatewayPaymentId, kind])
   @@map("payment_exceptions")
+}
+
+/**
+ * ------------------------------ job codes and photos ------------------------------
+ */
+
+enum JobOtpPurpose {
+  START
+  COMPLETE
+}
+
+/// The code a farmer reads out to the operator on site: one to start the job, one to close it.
+/// Only a keyed HMAC of the code is kept (never the code), with the id of the key that made it.
+/// One row per booking and purpose; issuing again replaces the code and resets the attempts.
+model JobOtp {
+  bookingId  String        @map("booking_id") @db.Uuid
+  purpose    JobOtpPurpose
+  codeMac    String        @map("code_mac") @db.Char(64)
+  keyId      String        @map("key_id") @db.VarChar(16)
+  issuedAt   DateTime      @default(now()) @map("issued_at") @db.Timestamptz(3)
+  expiresAt  DateTime      @map("expires_at") @db.Timestamptz(3)
+  attempts   Int           @default(0)
+  consumedAt DateTime?     @map("consumed_at") @db.Timestamptz(3)
+  booking    Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@id([bookingId, purpose])
+  @@map("job_otps")
+}
+
+enum JobPhotoKind {
+  BEFORE
+  AFTER
+}
+
+/// Photos the operator uploads when closing a job: how the plot looked before and after the work.
+model JobPhoto {
+  fileId    String       @id @map("file_id") @db.Uuid
+  bookingId String       @map("booking_id") @db.Uuid
+  kind      JobPhotoKind
+  sortOrder Int          @map("sort_order")
+  booking   Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  file      StoredFile   @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@index([bookingId, kind, sortOrder])
+  @@map("job_photos")
 }

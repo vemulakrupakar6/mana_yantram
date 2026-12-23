@@ -139,3 +139,32 @@ export const notifications = (userId: string, entityId: string) =>
   database.notification.findMany({ where: { userId, entityId }, select: { eventCode: true } });
 export const eventCodes = async (userId: string, entityId: string) =>
   (await notifications(userId, entityId)).map((n) => n.eventCode).sort();
+
+/** The farmer asks for a job code; the response is the only place the code is ever visible. */
+export const jobCode = async (farmer: Farmer, id: string, purpose: "START" | "COMPLETE") =>
+  (await as(farmer.token).post(`/bookings/${id}/job-otp`).send({ purpose }).expect(200)).body.data
+    .code as string;
+
+const tinyPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
+  "base64",
+);
+/** Uploads one job photo as the given user and returns its file id. */
+export async function uploadJobPhoto(token: string) {
+  const response = await as(token)
+    .post("/files")
+    .field("purpose", "JOB_PHOTO")
+    .attach("file", tinyPng, "field.png")
+    .expect(201);
+  return response.body.data.id as string;
+}
+/** The body an operator sends to close a job: the work, one before and one after photo, the code. */
+export async function closeBody(token: string, completionOtp: string, extra = {}) {
+  return {
+    actualAreaAcres: 2.5,
+    beforePhotoIds: [await uploadJobPhoto(token)],
+    afterPhotoIds: [await uploadJobPhoto(token)],
+    completionOtp,
+    ...extra,
+  };
+}

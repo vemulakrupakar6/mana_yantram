@@ -33,6 +33,20 @@ const code = (value: unknown) => {
 export const masterAdminRoutes = Router();
 const guard = [authenticate, requirePermission(permissions.settingsManage)];
 const write = [...guard, protectCookieOperation];
+/** An .xlsx file is a ZIP archive; its first bytes are always "PK\x03\x04". */
+const zipSignature = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+/**
+ * The body of a workbook upload: bytes read by `raw()` (only for the xlsx media type, so any other
+ * content type arrives as no Buffer at all), not empty and starting like a ZIP archive. The parser
+ * still decides whether the workbook itself is readable and well formed.
+ */
+const workbookBody = z.custom<Buffer>(
+  (value) =>
+    Buffer.isBuffer(value) &&
+    value.length >= zipSignature.length &&
+    value.subarray(0, zipSignature.length).equals(zipSignature),
+  { message: "Choose an Excel (.xlsx) workbook.", path: ["file"] },
+);
 const workbookLevel = (value: unknown) => {
   const parsed = z.enum(geoWorkbookLevels).safeParse(value);
   if (!parsed.success) throw new AppError(404, "NOT_FOUND", "Resource not found.");
@@ -151,12 +165,9 @@ masterAdminRoutes.post(
   ...write,
   rateLimitUser("geo-excel-import", 10),
   raw({ type: xlsxMediaType, limit: "8mb", inflate: false }),
+  validate(workbookBody),
   async (req, res) => {
     const level = workbookLevel(req.params.level);
-    if (!Buffer.isBuffer(req.body) || !req.body.length) {
-      const message = "Choose an Excel (.xlsx) workbook.";
-      throw new AppError(422, "VALIDATION_ERROR", message, [{ field: "file", message }]);
-    }
     const parentId = req.query.parentId === undefined ? undefined : uuid(req.query.parentId);
     success(
       res,

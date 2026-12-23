@@ -5,6 +5,8 @@ import { allowedActions, LOCATION_VISIBLE } from "../bookings/booking-machine.js
 import { dateKeyOf, notFound, priceSnapshotOf } from "../bookings/bookings.repository.js";
 import {
   actualLimitH,
+  jobPhotosSelect,
+  jobProof,
   startableFrom,
   type CompletedSnapshot,
 } from "../completion/completion.service.js";
@@ -105,6 +107,7 @@ export async function getJob(user: UserSummary, id: string) {
       startedAt: true,
       workSubmittedAt: true,
       workRemarks: true,
+      jobPhotos: jobPhotosSelect,
       operation: labels,
       crop: labels,
       equipment: { select: { id: true, make: true, model: true, category: labels } },
@@ -169,6 +172,8 @@ export async function getJob(user: UserSummary, id: string) {
       },
       actual: actualOf(row),
       remarks: row.workRemarks,
+      /** What closing a job takes (with the farmer's codes) and the photos recorded. */
+      ...jobProof(row.jobPhotos),
     },
     allowedActions: current
       ? allowedActions(row.status, "OPERATOR").filter(

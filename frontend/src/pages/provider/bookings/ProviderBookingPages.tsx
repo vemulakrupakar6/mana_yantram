@@ -23,6 +23,7 @@ import {
 } from "@/components/bookings/BookingParts";
 import {
   FinalBill,
+  JobPhotos,
   RecordCashDialog,
   StartJobButton,
   SubmitWorkDialog,
@@ -173,13 +174,14 @@ function ProviderBookingDetail({ booking }: { booking: ProviderBooking }) {
         <div className="booking-actions">
           {can("start") && (
             <StartJobButton
-              run={(key) => providerBookingsApi.start(booking.id, key)}
+              run={(otp, key) => providerBookingsApi.start(booking.id, otp, key)}
               onDone={update}
             />
           )}
           {can("submitWork") && (
             <SubmitWorkDialog
               limits={booking.completion.limits}
+              proof={booking.completion.proof}
               run={(input, key) => providerBookingsApi.submitWork(booking.id, input, key)}
               onDone={update}
             />
@@ -196,6 +198,7 @@ function ProviderBookingDetail({ booking }: { booking: ProviderBooking }) {
       )}
       <ReschedulePanel booking={booking} side="PROVIDER" onDone={update} />
       <FinalBill booking={booking} />
+      <JobPhotos photos={booking.completion.photos} />
 
       <section className="panel dashboard-section" aria-labelledby="bk-facts">
         <h2 id="bk-facts">{t("bkDetails")}</h2>
